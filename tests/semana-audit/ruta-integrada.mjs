@@ -22,6 +22,14 @@ await conCliente(async client => {
     await verificarObjetivoEn(centro,id,{...opts,revision:{evidencia:actualizada.evidencia_resultado,hechoAt:actualizada.hecho_at}})
     let [row] = await query`SELECT * FROM semana_objetivos WHERE id=${id}`
     assert.equal(row.hecho,true); assert.ok(row.verificado_at)
+    const mismaTarea = {
+      texto: row.texto, responsable: row.responsable,
+      fecha: '2099-10-07', evidencia_esperada: row.evidencia_esperada,
+    }
+    const guardada = await editarObjetivoEn(centro, id, mismaTarea, opts)
+    assert.deepEqual(guardada, row)
+    const [persistida] = await query`SELECT * FROM semana_objetivos WHERE id=${id}`
+    assert.deepEqual(persistida, row)
     await editarObjetivoEn(centro,id,{texto:'Nueva acción',responsable:'Ana',fecha:'2099-10-08',evidencia_esperada:'Nuevo registro'},opts)
     ;[row] = await query`SELECT * FROM semana_objetivos WHERE id=${id}`
     assert.equal(row.hecho,false); assert.equal(row.verificado_at,null)
