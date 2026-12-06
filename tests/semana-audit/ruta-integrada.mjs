@@ -30,6 +30,12 @@ await conCliente(async client => {
     assert.deepEqual(guardada, row)
     const [persistida] = await query`SELECT * FROM semana_objetivos WHERE id=${id}`
     assert.deepEqual(persistida, row)
+    // Los espacios de tareas históricas tampoco deben invalidar su evidencia.
+    const [historica] = await query`UPDATE semana_objetivos SET texto=' Llamar familias ',
+      responsable=' Ana ', evidencia_esperada=' Registro de acuerdos ' WHERE id=${id} RETURNING *`
+    assert.deepEqual(await editarObjetivoEn(centro, id, mismaTarea, opts), historica)
+    const [trasGuardar] = await query`SELECT * FROM semana_objetivos WHERE id=${id}`
+    assert.deepEqual(trasGuardar, historica)
     await editarObjetivoEn(centro,id,{texto:'Nueva acción',responsable:'Ana',fecha:'2099-10-08',evidencia_esperada:'Nuevo registro'},opts)
     ;[row] = await query`SELECT * FROM semana_objetivos WHERE id=${id}`
     assert.equal(row.hecho,false); assert.equal(row.verificado_at,null)
