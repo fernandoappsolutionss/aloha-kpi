@@ -22,6 +22,25 @@ await conCliente(async client => {
     await verificarObjetivoEn(centro,id,{...opts,revision:{evidencia:actualizada.evidencia_resultado,hechoAt:actualizada.hecho_at}})
     let [row] = await query`SELECT * FROM semana_objetivos WHERE id=${id}`
     assert.equal(row.hecho,true); assert.ok(row.verificado_at)
+    // Reenviar el mismo resultado no invalida la verificación de la coordinadora.
+    const repetida = await marcarObjetivoEn(centro, id, true, { ...opts, evidencia: row.evidencia_resultado })
+    assert.deepEqual(repetida, row)
+    const [trasReintento] = await query`SELECT * FROM semana_objetivos WHERE id=${id}`
+    assert.deepEqual(trasReintento, row)
+    const mismaTarea = {
+      texto: row.texto, responsable: row.responsable,
+      fecha: '2099-10-07', evidencia_esperada: row.evidencia_esperada,
+    }
+    const guardada = await editarObjetivoEn(centro, id, mismaTarea, opts)
+    assert.deepEqual(guardada, row)
+    const [persistida] = await query`SELECT * FROM semana_objetivos WHERE id=${id}`
+    assert.deepEqual(persistida, row)
+    // Los espacios de tareas históricas tampoco deben invalidar su evidencia.
+    const [historica] = await query`UPDATE semana_objetivos SET texto=' Llamar familias ',
+      responsable=' Ana ', evidencia_esperada=' Registro de acuerdos ' WHERE id=${id} RETURNING *`
+    assert.deepEqual(await editarObjetivoEn(centro, id, mismaTarea, opts), historica)
+    const [trasGuardar] = await query`SELECT * FROM semana_objetivos WHERE id=${id}`
+    assert.deepEqual(trasGuardar, historica)
     await editarObjetivoEn(centro,id,{texto:'Nueva acción',responsable:'Ana',fecha:'2099-10-08',evidencia_esperada:'Nuevo registro'},opts)
     ;[row] = await query`SELECT * FROM semana_objetivos WHERE id=${id}`
     assert.equal(row.hecho,false); assert.equal(row.verificado_at,null)
