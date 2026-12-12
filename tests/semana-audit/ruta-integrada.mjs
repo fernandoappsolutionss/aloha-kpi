@@ -22,6 +22,11 @@ await conCliente(async client => {
     await verificarObjetivoEn(centro,id,{...opts,revision:{evidencia:actualizada.evidencia_resultado,hechoAt:actualizada.hecho_at}})
     let [row] = await query`SELECT * FROM semana_objetivos WHERE id=${id}`
     assert.equal(row.hecho,true); assert.ok(row.verificado_at)
+    // Reenviar el mismo resultado no invalida la verificación de la coordinadora.
+    const repetida = await marcarObjetivoEn(centro, id, true, { ...opts, evidencia: row.evidencia_resultado })
+    assert.deepEqual(repetida, row)
+    const [trasReintento] = await query`SELECT * FROM semana_objetivos WHERE id=${id}`
+    assert.deepEqual(trasReintento, row)
     const mismaTarea = {
       texto: row.texto, responsable: row.responsable,
       fecha: '2099-10-07', evidencia_esperada: row.evidencia_esperada,
