@@ -78,3 +78,21 @@ test('cambiar una fórmula incompleta conserva pasos sin acción como recordator
   assert.equal(recargado.objetivos.find(o=>o.id===segundo.id).origen_formula.paso,1)
   await assert.rejects(marcarObjetivoEn(1,segundo.id,true,{...opts,evidencia:'Resultado'}),/paso 1/)
 })
+
+test('la copia de una tarea conserva acceso al resultado anterior por identidad y centro', async () => {
+  const [plan] = await query`INSERT INTO semana_planes(centro_id, semana_fin) VALUES (1, '2026-10-01') RETURNING id`
+  const [original] = await query`INSERT INTO semana_objetivos(plan_id,seccion,texto,orden) VALUES (${plan.id},'urgente','Cobranza',0) RETURNING id`
+  await cargarPlan(1, '2026-10-08', opts)
+  await query`UPDATE semana_objetivos SET hecho=true, hecho_at=now(), evidencia_resultado='Cobro verificado' WHERE id=${original.id}`
+  const actual = await cargarPlan(1, FIN, opts)
+  const copia = actual.objetivos.find(o => o.texto === 'Cobranza')
+  assert.equal(copia.hecho, false)
+  assert.equal(copia.evidencia_resultado, null)
+  assert.deepEqual(copia.evidencias_anteriores, [{ id: original.id, semana: '2026-10-01', resultado: 'Cobro verificado', archivo: null }])
+
+  const [ajeno] = await query`INSERT INTO semana_planes(centro_id, semana_fin) VALUES (2, '2026-09-24') RETURNING id`
+  const [otro] = await query`INSERT INTO semana_objetivos(plan_id,seccion,texto,orden,evidencia_resultado) VALUES (${ajeno.id},'urgente','Cobranza',0,'Resultado de otro centro') RETURNING id`
+  await query`UPDATE semana_objetivos SET origen_objetivo_id=${otro.id} WHERE id=${original.id}`
+  const recargada = (await cargarPlan(1, FIN, opts)).objetivos.find(o => o.id === copia.id)
+  assert.deepEqual(recargada.evidencias_anteriores, copia.evidencias_anteriores)
+})
