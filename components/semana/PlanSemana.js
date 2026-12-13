@@ -74,6 +74,14 @@ function Objetivo({ centroId, objetivo, puedeEscribir, puedeVerificar, ejecutar,
     {anterior && !objetivo.hecho && <p className="h-sub">Primero termina la fórmula anterior de {anterior.nombre}, desde el paso {anterior.paso + 1}, en Urgentes o Pendientes.</p>}
     {!enHoy && objetivo.fecha_hoy && <p className="h-sub">{programadoHoy ? 'En Hoy' : `Programada el ${fechaInput(objetivo.fecha_hoy)}`}{objetivo.hora_hoy && ` · ${String(objetivo.hora_hoy).slice(0, 5)}`}</p>}
     {enHoy && <p className="label">{objetivo.seccion === 'formula' ? `Fórmula · paso ${Number(objetivo.paso) + 1}` : objetivo.seccion === 'urgente' ? 'Urgente' : 'Pendiente de la semana'}</p>}
+    {objetivo.evidencias_anteriores?.length > 0 && <details>
+      <summary>Evidencia de semanas anteriores</summary>
+      {objetivo.evidencias_anteriores.map(item => <div key={item.id}>
+        <p className="label">Cierre del {item.semana}</p>
+        {item.resultado && <p>{item.resultado}</p>}
+        {item.archivo && <p><a className="operations-link" href={`/api/semana/evidencias/${item.id}`}>Descargar {item.archivo}</a></p>}
+      </div>)}
+    </details>}
     {objetivo.adjunto && <p><a className="operations-link" href={`/api/semana/evidencias/${objetivo.id}`}>Descargar evidencia: {objetivo.adjunto.nombre}</a></p>}
     {!preparar && puedeEscribir && objetivo.seccion !== 'orden' && !objetivo.hecho && <form onSubmit={async event => {
       event.preventDefault(); const form = event.currentTarget
