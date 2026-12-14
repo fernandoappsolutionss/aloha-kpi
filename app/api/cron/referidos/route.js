@@ -1,6 +1,6 @@
 // GET /api/cron/referidos — diario (vercel.json: 30 9 * * * UTC ≈ 4:30am Panamá).
 // Por cada cuenta ALOHA: (a) importa del CRM los eventos de los últimos 45 días
-// y futuros, (b) acredita por importe neto y cierra atribuciones SOLO si la
+// y futuros (todo el historial al activar una cuenta sin cobertura), (b) acredita por importe neto y cierra atribuciones SOLO si la
 // importación de esta corrida quedó completa y la cuenta tiene cobertura
 // histórica, (c) reintenta los envíos de Wallet pendientes.
 import { rechazoCron } from '../../../../lib/cron-auth.mjs'
@@ -20,7 +20,7 @@ export async function GET(request) {
   const reporte = {}
   for (const cuenta of CUENTAS) {
     try {
-      const r = await referidos.correrCuenta(cuenta, { desdeDias: 45, hasta: () => Date.now() > limite })
+      const r = await referidos.correrCuenta(cuenta, { desdeDias: 45, iniciarCobertura: true, hasta: () => Date.now() > limite })
       reporte[cuenta] = { eventos: r.eventos, importados: r.importados, completo: r.completo, movimientos: r.movimientos, cerradas: r.cerradas, ocupado: r.ocupado, error: r.error }
     } catch (error) {
       console.error('[cron referidos]', cuenta, error)

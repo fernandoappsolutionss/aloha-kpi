@@ -82,7 +82,7 @@ export async function reemitirTarjeta(centroId, miembroId) {
     await requireCurrentWriteCentro(centroId)
     const id = await miembroDeCuenta(miembroId, cuentaDe(centroId))
     const r = await referidos.reemitir(id, { objetoGoogle: objetoGoogleDe })
-    return r.ok ? { ok: true, enlace: `${baseUrl()}/tarjeta/${r.token}` } : r
+    return r.ok ? { ok: true, enlace: `${baseUrl()}/tarjeta/guardar/${r.token}` } : r
   } catch (e) { return fallo('reemitirTarjeta', e) }
 }
 
