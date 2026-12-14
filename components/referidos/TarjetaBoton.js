@@ -4,11 +4,11 @@ import { useState } from 'react'
 // Enlace de la tarjeta de un inscrito: lo copia y abre WhatsApp con el mensaje
 // ya escrito. Lo envía la persona del centro, no el sistema.
 export function enlaceTarjeta(token) {
-  return `${window.location.origin}/tarjeta/${token}`
+  return `${window.location.origin}/tarjeta/guardar/${token}`
 }
 
 export function mensajeTarjeta(nombre, enlace) {
-  return `Hola${nombre ? `, ${nombre}` : ''}. Esta es tu tarjeta ALOHA: ahí ves tu saldo y tu código para invitar a otras familias. ${enlace}`
+  return `Hola${nombre ? `, ${nombre}` : ''}. Abre este enlace en tu teléfono para guardar tu tarjeta ALOHA. Es personal. Para invitar a otra familia, muéstrale el QR. ${enlace}`
 }
 
 export default function TarjetaBoton({ token, nombre, telefono, className = 'btn' }) {
