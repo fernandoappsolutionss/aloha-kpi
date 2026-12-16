@@ -14,6 +14,7 @@ import {
   puedeVerEntrenamientoEquipo,
 } from '../lib/current-user.mjs'
 import { puedeVerCaja } from '../lib/caja/acceso.mjs'
+import { puedeDirigirCaja } from '../lib/caja/direccion.mjs'
 
 // Run the real action/layout, replacing only server I/O boundaries.
 function serverModule(path, dependencies, exports) {
@@ -29,13 +30,14 @@ test('navigation grants Zoho only to current Master, never stale role or panel c
     const { getNavigationContext } = serverModule('../app/actions/navigation.js', {
       requireCurrentUser: async () => ({ id: 7, rol, email: rol === 'admin_master' ? 'fperez@teamsolutionss.com' : `${rol}@example.invalid`, centros: [10], centro_id: 10 }),
       sql: async () => [{ id: 10, nombre: 'Centro local' }],
-      centrosDe, esGerencia, esSoloLectura, isMaster, puedeGestionarUsuarios, puedeVerUsuarios, puedeVerEntrenamientoEquipo, puedeVerCaja,
+      centrosDe, esGerencia, esSoloLectura, isMaster, puedeGestionarUsuarios, puedeVerUsuarios, puedeVerEntrenamientoEquipo, puedeVerCaja, puedeDirigirCaja,
     }, ['getNavigationContext'])
     const context = await getNavigationContext()
     assert.equal(context.capabilities.viewZoho, expected, rol)
     assert.equal(context.capabilities.viewAdminTraining, ['admin_master', 'coordinador'].includes(rol), `entrenamiento ${rol}`)
     // Caja va por correo: solo el Master de esta lista está en la allowlist.
     assert.equal(context.capabilities.viewCaja, expected, `caja ${rol}`)
+    assert.equal(context.capabilities.viewContabilidad, expected, `contabilidad ${rol}`)
     assert.equal(context.actor.role, rol)
   }
 })
@@ -74,10 +76,12 @@ test('navigation grants caja by allowlisted email, not by role', async () => {
     const { getNavigationContext } = serverModule('../app/actions/navigation.js', {
       requireCurrentUser: async () => ({ id: 7, rol, email, centros: [10], centro_id: 10 }),
       sql: async () => [{ id: 10, nombre: 'Centro local' }],
-      centrosDe, esGerencia, esSoloLectura, isMaster, puedeGestionarUsuarios, puedeVerUsuarios, puedeVerEntrenamientoEquipo, puedeVerCaja,
+      centrosDe, esGerencia, esSoloLectura, isMaster, puedeGestionarUsuarios, puedeVerUsuarios, puedeVerEntrenamientoEquipo, puedeVerCaja, puedeDirigirCaja,
     }, ['getNavigationContext'])
     const context = await getNavigationContext()
     assert.equal(context.capabilities.viewCaja, expected, email)
+    // Contabilidad diaria: de esta lista solo la administradora; los socios ven caja pero no esta pantalla.
+    assert.equal(context.capabilities.viewContabilidad, email === 'admin@alohapanama.com', `contabilidad ${email}`)
   }
 })
 

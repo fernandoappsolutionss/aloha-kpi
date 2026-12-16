@@ -1,12 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { proponer, registrar, firma, pista } from '../lib/contabilidad/registro.mjs'
-import { sinRegistrar, CUENTAS_ZOHO, ORGS_EMPRESA, faltaPermiso } from '../lib/contabilidad/zoho.mjs'
-import { cruzar, motivo } from '../lib/contabilidad/cruce.mjs'
-import { soloDigitos } from '../lib/caja/extracto.mjs'
+import { sinRegistrar, CUENTAS_ZOHO, DIAS, MARGEN, cuentaZoho, faltaPermiso } from '../lib/contabilidad/zoho.mjs'
 import * as semanas from '../lib/caja/semanas.mjs'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
+import { puedeDirigirCaja } from '../lib/caja/direccion.mjs'
+import { isMaster } from '../lib/current-user.mjs'
 
 let n = 0
 // Zoho da el monto sin signo; débito = entra al banco.
@@ -144,16 +144,27 @@ test('sinRegistrar pide la cola completa de la cuenta, sin fechas', async () => 
 })
 
 // Corre la Server Action real sustituyendo solo sus fronteras de E/S (mismo arnés que caja-actions).
-function accion(dependencias) {
+function accion(dependencias, nombre = 'aprobarRegistro') {
   const fuente = readFileSync(new URL('../app/actions/contabilidad.js', import.meta.url), 'utf8')
     .replace(/^'use server'$/m, '').replace(/^import[\s\S]*?from .*$/gm, '').replace(/export /g, '')
-  return vm.runInNewContext(`${fuente}\n;({ aprobarRegistro })`, {
-    ...semanas, soloDigitos, cruzar, motivo, CUENTAS_ZOHO, ORGS_EMPRESA, faltaPermiso, proponer, firma,
+  return vm.runInNewContext(`${fuente}\n;({ aprobarRegistro, getContabilidadDiaria })`, {
+    ...semanas, DIAS, MARGEN, cuentaZoho, faltaPermiso, proponer, firma,
     zohoRefreshToken: async () => 'tok', zohoToken: async () => 'acc',
     listarCuentas: async () => [{ id: 3, empresa: 'ff', nombre: 'F&F BG', numero: '03-01-01-009550' }],
     ...dependencias,
-  }).aprobarRegistro
+  })[nombre]
 }
+
+test('la revisión la leen el Master y la administradora; los socios y el resto, no; solo el Master aprueba', async () => {
+  const como = (u) => accion({ requireCurrentCaja: async () => { if (!u) throw new Error('no'); return u }, puedeDirigirCaja, isMaster, revisionDiaria: async () => ({ hoy: '2026-12-16' }) }, 'getContabilidadDiaria')()
+  const master = await como({ rol: 'admin_master', email: 'fperez@teamsolutionss.com' })
+  assert.equal(master.hoy, '2026-12-16'); assert.equal(master.puedeAprobar, true)
+  const carmen = await como({ rol: 'coordinador', email: 'admin@alohapanama.com' })
+  assert.equal(carmen.hoy, '2026-12-16'); assert.equal(carmen.puedeAprobar, false)
+  assert.equal((await como({ rol: 'coordinador', email: 'vcampos@alohapanama.com' })).error, 'No autorizado')
+  assert.equal((await como({ rol: 'admin_general', email: 'froberts@alohapanama.com' })).error, 'No autorizado')
+  assert.equal((await como(null)).error, 'No autorizado')
+})
 
 test('aprobarRegistro solo escribe lo que se propone ahora, y solo para un Master', async () => {
   const pago = z('2026-12-14', -642, 'vendor_payment', 'manually_added', { payee: 'SERVATEC, S.A.' })
