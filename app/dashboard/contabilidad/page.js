@@ -9,7 +9,7 @@ const EMPRESAS = [{ id: 'altavia', nombre: 'Altavia' }, { id: 'ff', nombre: 'F&F
 const AVISO = { marginTop: 12, background: 'var(--warn-bg)', border: '1px solid var(--warn-line)', color: 'var(--warn-text)' }
 
 // Renglones del extracto que Zoho tiene sin registrar. Aprobar escribe en Zoho ese renglón y nada más.
-function Cola({ cuenta, puedeAprobar }) {
+function Cola({ cuenta }) {
   const [estado, setEstado] = useState({}) // id del renglón → 'enviando' | 'hecho' | texto del error
   if (!cuenta.cola?.length) return null
   const aprobar = async (l) => {
@@ -23,7 +23,7 @@ function Cola({ cuenta, puedeAprobar }) {
     <>
       <h3 id={titulo} style={{ fontSize: 14, margin: '20px 0 0' }}>Por registrar en Zoho</h3>
       <p className="h-sub" style={{ margin: '6px 0 0' }}>
-        {cuenta.cola.length} renglones del extracto sin registrar, {cuenta.cola.filter((l) => l.firma).length} con propuesta. {puedeAprobar ? 'Nada se escribe en Zoho hasta que apruebes cada uno.' : 'Nada se escribe en Zoho hasta que Fernando Pérez apruebe cada uno.'}
+        {cuenta.cola.length} renglones del extracto sin registrar, {cuenta.cola.filter((l) => l.firma).length} con propuesta. Nada se escribe en Zoho hasta que apruebes cada uno.
       </p>
       <TableScroller label={`Por registrar en Zoho, ${cuenta.nombre}`}>
         <table className="table" style={{ marginTop: 12 }} aria-labelledby={titulo}>
@@ -39,8 +39,7 @@ function Cola({ cuenta, puedeAprobar }) {
                   <td style={{ minWidth: 220 }}>{l.propuesta || 'Sin propuesta todavía: se resuelve en Zoho'}</td>
                   <td style={{ minWidth: 130 }}>
                     {e === 'hecho' && <span role="status">✅ Registrado en Zoho</span>}
-                    {!puedeAprobar && l.firma && 'Pendiente de aprobación'}
-                    {puedeAprobar && e !== 'hecho' && l.firma && (
+                    {e !== 'hecho' && l.firma && (
                       <button type="button" className="btn btn--primary" disabled={e === 'enviando'} onClick={() => aprobar(l)}>
                         {e === 'enviando' ? 'Registrando…' : 'Aprobar'}
                       </button>
@@ -57,7 +56,7 @@ function Cola({ cuenta, puedeAprobar }) {
   )
 }
 
-function Cuenta({ c, puedeAprobar }) {
+function Cuenta({ c }) {
   return (
     <section className="card" style={{ padding: 20, marginBottom: 16 }} aria-label={c.nombre}>
       <h2 style={{ fontSize: 16, margin: 0 }}>{c.nombre}</h2>
@@ -92,7 +91,7 @@ function Cuenta({ c, puedeAprobar }) {
               </table>
             </TableScroller>
           )}
-        <Cola cuenta={c} puedeAprobar={puedeAprobar} />
+        <Cola cuenta={c} />
       </>}
     </section>
   )
@@ -256,7 +255,7 @@ export default function ContabilidadPage() {
             ))}
           </div>
           <p className="h-sub" style={{ marginTop: 0 }}>Revisión desde el {fechaCorta(datos.desde)}. KPI propone; en Zoho solo se registra lo que se apruebe aquí.</p>
-          {cuentas.map((c) => <Cuenta key={c.id} c={c} puedeAprobar={datos.puedeAprobar} />)}
+          {cuentas.map((c) => <Cuenta key={c.id} c={c} />)}
           <Efectivo e={datos.efectivo[empresa]} />
           <Facturas f={datos.facturas[empresa]} />
           <Obligaciones o={datos.obligaciones} />
