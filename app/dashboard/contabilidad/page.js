@@ -9,7 +9,7 @@ const EMPRESAS = [{ id: 'altavia', nombre: 'Altavia' }, { id: 'ff', nombre: 'F&F
 const AVISO = { marginTop: 12, background: 'var(--warn-bg)', border: '1px solid var(--warn-line)', color: 'var(--warn-text)' }
 
 // Renglones del extracto que Zoho tiene sin registrar. Aprobar escribe en Zoho ese renglón y nada más.
-function Cola({ cuenta }) {
+function Cola({ cuenta, puedeAprobar }) {
   const [estado, setEstado] = useState({}) // id del renglón → 'enviando' | 'hecho' | texto del error
   if (!cuenta.cola?.length) return null
   const aprobar = async (l) => {
@@ -23,7 +23,7 @@ function Cola({ cuenta }) {
     <>
       <h3 id={titulo} style={{ fontSize: 14, margin: '20px 0 0' }}>Por registrar en Zoho</h3>
       <p className="h-sub" style={{ margin: '6px 0 0' }}>
-        {cuenta.cola.length} renglones del extracto sin registrar, {cuenta.cola.filter((l) => l.firma).length} con propuesta. Nada se escribe en Zoho hasta que apruebes cada uno.
+        {cuenta.cola.length} renglones del extracto sin registrar, {cuenta.cola.filter((l) => l.firma).length} con propuesta. {puedeAprobar ? 'Nada se escribe en Zoho hasta que apruebes cada uno.' : 'Nada se escribe en Zoho hasta que Fernando Pérez apruebe cada uno.'}
       </p>
       <TableScroller label={`Por registrar en Zoho, ${cuenta.nombre}`}>
         <table className="table" style={{ marginTop: 12 }} aria-labelledby={titulo}>
@@ -39,7 +39,8 @@ function Cola({ cuenta }) {
                   <td style={{ minWidth: 220 }}>{l.propuesta || 'Sin propuesta todavía: se resuelve en Zoho'}</td>
                   <td style={{ minWidth: 130 }}>
                     {e === 'hecho' && <span role="status">✅ Registrado en Zoho</span>}
-                    {e !== 'hecho' && l.firma && (
+                    {!puedeAprobar && l.firma && 'Pendiente de aprobación'}
+                    {puedeAprobar && e !== 'hecho' && l.firma && (
                       <button type="button" className="btn btn--primary" disabled={e === 'enviando'} onClick={() => aprobar(l)}>
                         {e === 'enviando' ? 'Registrando…' : 'Aprobar'}
                       </button>
@@ -56,7 +57,7 @@ function Cola({ cuenta }) {
   )
 }
 
-function Cuenta({ c }) {
+function Cuenta({ c, puedeAprobar }) {
   return (
     <section className="card" style={{ padding: 20, marginBottom: 16 }} aria-label={c.nombre}>
       <h2 style={{ fontSize: 16, margin: 0 }}>{c.nombre}</h2>
@@ -91,7 +92,7 @@ function Cuenta({ c }) {
               </table>
             </TableScroller>
           )}
-        <Cola cuenta={c} />
+        <Cola cuenta={c} puedeAprobar={puedeAprobar} />
       </>}
     </section>
   )
@@ -168,6 +169,56 @@ function Efectivo({ e }) {
   )
 }
 
+// Vencimientos legales y fiscales de Panamá y Venezuela. KPI avisa; presentar y firmar es de un profesional.
+function Obligaciones({ o }) {
+  if (!o) return null
+  const quien = (x) => x.quien || <strong style={{ color: 'var(--bad-text, #B3261E)' }}>Sin responsable</strong>
+  const detalle = (x) => <>{x.nombre}{x.nota && <span className="h-sub"> · {x.nota}</span>}{!x.seguro && <span className="h-sub"> · por confirmar</span>}</>
+  const sinDueno = new Set([...o.proximos, ...o.sinFecha].filter((x) => !x.quien).map((x) => x.pais + x.nombre)).size
+  return (
+    <section className="card" style={{ padding: 20, marginBottom: 16 }} aria-labelledby="contabilidad-obligaciones">
+      <h2 id="contabilidad-obligaciones" style={{ fontSize: 16, margin: 0 }}>Obligaciones legales y fiscales</h2>
+      <p className="h-sub" style={{ margin: '6px 0 0' }}>
+        Lo que vence hasta el {fechaCorta(o.hasta)} en Panamá y Venezuela. Es un mapa para validar con un contador y un abogado: las fechas no descuentan feriados ni prórrogas.
+      </p>
+      {sinDueno > 0 && <p role="alert" className="alert" style={AVISO}>⚠️ {sinDueno} obligaciones no tienen responsable hoy.</p>}
+      <TableScroller label="Próximos vencimientos legales y fiscales">
+        <table className="table" style={{ marginTop: 12 }}>
+          <thead><tr><th>Vence</th><th>País</th><th>Obligación</th><th>Quién la hace hoy</th><th>Si se incumple</th></tr></thead>
+          <tbody>
+            {o.proximos.map((x) => (
+              <tr key={x.fecha + x.pais + x.nombre}>
+                <td style={{ whiteSpace: 'nowrap' }}>{fechaCorta(x.fecha)}</td>
+                <td>{x.pais}</td>
+                <td style={{ minWidth: 240 }}>{detalle(x)}</td>
+                <td style={{ minWidth: 130 }}>{quien(x)}</td>
+                <td style={{ minWidth: 200 }}>{x.multa}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroller>
+      <h3 style={{ fontSize: 14, margin: '20px 0 0' }}>Permanentes o sin fecha fija</h3>
+      <TableScroller label="Obligaciones permanentes o sin fecha fija">
+        <table className="table" style={{ marginTop: 12 }}>
+          <thead><tr><th>País</th><th>Obligación</th><th>Cuándo</th><th>Quién la hace hoy</th><th>Si se incumple</th></tr></thead>
+          <tbody>
+            {o.sinFecha.map((x) => (
+              <tr key={x.pais + x.nombre}>
+                <td>{x.pais}</td>
+                <td style={{ minWidth: 220 }}>{detalle(x)}</td>
+                <td style={{ minWidth: 220 }}>{x.cuando}</td>
+                <td style={{ minWidth: 130 }}>{quien(x)}</td>
+                <td style={{ minWidth: 200 }}>{x.multa}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroller>
+    </section>
+  )
+}
+
 export default function ContabilidadPage() {
   const [datos, setDatos] = useState(null)
   const [error, setError] = useState('')
@@ -190,7 +241,7 @@ export default function ContabilidadPage() {
           <div>
             <div className="label" style={{ marginBottom: 10 }}>Finanzas · Altavia y F&amp;F</div>
             <h1 className="h-title">Contabilidad diaria</h1>
-            <p className="h-sub">Pagos de clientes y de proveedores contra el banco, efectivo y facturas por pagar. Solo aparece lo que falta.</p>
+            <p className="h-sub">Pagos de clientes y de proveedores contra el banco, efectivo, facturas por pagar y vencimientos legales. Solo aparece lo que falta.</p>
           </div>
         </div>
         {error && <p role="alert" className="alert alert--error">{error}</p>}
@@ -204,10 +255,11 @@ export default function ContabilidadPage() {
               </button>
             ))}
           </div>
-          <p className="h-sub" style={{ marginTop: 0 }}>Revisión desde el {fechaCorta(datos.desde)}. KPI propone; en Zoho solo se registra lo que apruebes aquí.</p>
-          {cuentas.map((c) => <Cuenta key={c.id} c={c} />)}
+          <p className="h-sub" style={{ marginTop: 0 }}>Revisión desde el {fechaCorta(datos.desde)}. KPI propone; en Zoho solo se registra lo que se apruebe aquí.</p>
+          {cuentas.map((c) => <Cuenta key={c.id} c={c} puedeAprobar={datos.puedeAprobar} />)}
           <Efectivo e={datos.efectivo[empresa]} />
           <Facturas f={datos.facturas[empresa]} />
+          <Obligaciones o={datos.obligaciones} />
         </>}
       </main>
     </div>

@@ -61,6 +61,7 @@ export function resolveAccess(context = {}) {
   const viewZoho = booleanCapability(capabilities, ['viewZoho', 'canViewZoho', 'manageZoho'], isMaster) && !isReadonlyGlobal
   // Sin `&& !isReadonlyGlobal`: Frederick (admin_general) opera la caja.
   const viewCaja = booleanCapability(capabilities, ['viewCaja'], false)
+  const viewContabilidad = booleanCapability(capabilities, ['viewContabilidad'], false)
   const viewAdminTraining = booleanCapability(capabilities, ['viewAdminTraining', 'canViewAdminTraining'], isMaster || isCoordinator) && !isReadonlyGlobal
   const viewOficio = booleanCapability(capabilities, ['viewOficio', 'canViewOficio', 'viewAdminTraining'], isMaster || isCoordinator) && !isReadonlyGlobal
 
@@ -89,6 +90,7 @@ export function resolveAccess(context = {}) {
     canViewMetasPage: viewMetasPage,
     canViewZoho: viewZoho,
     canViewCaja: viewCaja,
+    canViewContabilidad: viewContabilidad,
     canViewAdminTraining: viewAdminTraining,
     canViewOficio: viewOficio,
     canOpenOwnOficio: !isReadonlyGlobal && role !== 'desconocido' && role !== '',

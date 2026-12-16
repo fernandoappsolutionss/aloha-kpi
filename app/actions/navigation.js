@@ -3,6 +3,7 @@ import { sql } from '../../lib/db'
 import { requireCurrentUser } from '../../lib/auth'
 import { centrosDe, esSoloLectura, isMaster, puedeGestionarUsuarios, puedeVerUsuarios, puedeVerEntrenamientoEquipo } from '../../lib/current-user.mjs'
 import { puedeVerCaja } from '../../lib/caja/acceso.mjs'
+import { puedeDirigirCaja } from '../../lib/caja/direccion.mjs'
 
 export async function getNavigationContext() {
   const user = await requireCurrentUser()
@@ -23,6 +24,7 @@ export async function getNavigationContext() {
       viewMetas: isMaster(user) || esSoloLectura(user),
       viewZoho: isMaster(user),
       viewCaja: puedeVerCaja(user),
+      viewContabilidad: puedeDirigirCaja(user),
     },
   }
 }
