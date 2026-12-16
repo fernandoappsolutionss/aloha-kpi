@@ -8,6 +8,7 @@ import { DIAS, MARGEN, cuentaZoho, movimientosZoho, sinRegistrar, faltaPermiso }
 import { proponer, registrar, firma } from '../../lib/contabilidad/registro.mjs'
 import { revisionDiaria, textoPropuesta } from '../../lib/contabilidad/revision'
 import { guardarAprobacion } from '../../lib/contabilidad/historial'
+import { cierreMensual } from '../../lib/contabilidad/cierre'
 
 // Actividades diarias 1, 2 y 3 de contabilidad: la revisión completa vive en lib/contabilidad/revision.js.
 // La leen y la accionan el Master y la administradora (puedeDirigirCaja); nadie más de la lista de caja.
@@ -15,6 +16,13 @@ export async function getContabilidadDiaria() {
   const u = await requireCurrentCaja().catch(() => null)
   if (!puedeDirigirCaja(u)) return { error: 'No autorizado' }
   return revisionDiaria()
+}
+
+// Cierre de un mes ('2026-11'): conciliación bancaria, informes financieros y depreciación. Solo lectura.
+export async function getCierreMensual(mes) {
+  const u = await requireCurrentCaja().catch(() => null)
+  if (!puedeDirigirCaja(u)) return { error: 'No autorizado' }
+  return cierreMensual(mes)
 }
 
 // Escribe en Zoho UN renglón de la cola, y solo si la propuesta sigue siendo la que la persona

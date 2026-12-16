@@ -146,7 +146,7 @@ test('sinRegistrar pide la cola completa de la cuenta, sin fechas', async () => 
 function accion(dependencias, nombre = 'aprobarRegistro') {
   const fuente = readFileSync(new URL('../app/actions/contabilidad.js', import.meta.url), 'utf8')
     .replace(/^'use server'$/m, '').replace(/^import[\s\S]*?from .*$/gm, '').replace(/export /g, '')
-  return vm.runInNewContext(`${fuente}\n;({ aprobarRegistro, getContabilidadDiaria })`, {
+  return vm.runInNewContext(`${fuente}\n;({ aprobarRegistro, getContabilidadDiaria, getCierreMensual })`, {
     ...semanas, DIAS, MARGEN, cuentaZoho, faltaPermiso, proponer, firma,
     zohoRefreshToken: async () => 'tok', zohoToken: async () => 'acc',
     listarCuentas: async () => [{ id: 3, empresa: 'ff', nombre: 'F&F BG', numero: '03-01-01-009550' }],
@@ -164,6 +164,13 @@ test('la revisión la leen el Master y la administradora; los socios y el resto,
   assert.equal((await como({ rol: 'coordinador', email: 'vcampos@alohapanama.com' })).error, 'No autorizado')
   assert.equal((await como({ rol: 'admin_general', email: 'froberts@alohapanama.com' })).error, 'No autorizado')
   assert.equal((await como(null)).error, 'No autorizado')
+
+  // El cierre mensual tiene la misma puerta.
+  const cierre = (u) => accion({ requireCurrentCaja: async () => { if (!u) throw new Error('no'); return u }, cierreMensual: async (mes) => ({ mes }) }, 'getCierreMensual')('2026-11')
+  assert.equal((await cierre({ rol: 'coordinador', email: 'admin@alohapanama.com' })).mes, '2026-11')
+  assert.equal((await cierre({ rol: 'admin_master', email: 'fperez@teamsolutionss.com' })).mes, '2026-11')
+  assert.equal((await cierre({ rol: 'admin_general', email: 'froberts@alohapanama.com' })).error, 'No autorizado')
+  assert.equal((await cierre(null)).error, 'No autorizado')
 })
 
 test('aprobarRegistro solo escribe lo que se propone ahora, y solo para la administradora o el Master', async () => {

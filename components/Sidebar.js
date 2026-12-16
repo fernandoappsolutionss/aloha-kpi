@@ -233,7 +233,7 @@ export default function Sidebar({ rol, centroNombre, centroId }) {
   const configItems = [
     ...(access.canViewZoho ? [{ label: 'Conexión Zoho', icon: 'doc', href: '/dashboard/zoho' }] : []),
     ...(access.canViewCaja ? [{ label: 'Curva 13 · Caja', icon: 'sheet', href: '/dashboard/caja' }] : []),
-    ...(access.canViewContabilidad ? [{ label: 'Contabilidad diaria', icon: 'sheet', href: '/dashboard/contabilidad' }] : []),
+    ...(access.canViewContabilidad ? [{ label: 'Contabilidad diaria', icon: 'sheet', href: '/dashboard/contabilidad' }, { label: 'Cierre mensual', icon: 'sheet', href: '/dashboard/contabilidad/cierre' }] : []),
     ...(access.isMaster || access.isReadonlyGlobal ? [{ label: 'Referidos', icon: 'users', href: '/dashboard/referidos' }] : []),
     ...(canViewCentersPage ? [{ label: 'Gestión centros', icon: 'building', href: '/dashboard/centros' }] : []),
     ...(canViewUsersPage ? [{ label: 'Usuarios', icon: 'users', href: '/dashboard/usuarios' }] : []),
