@@ -29,8 +29,9 @@ export async function GET(request) {
   const auth = new URL(`${ZOHO_ACCOUNTS}/oauth/v2/auth`)
   auth.searchParams.set('response_type', 'code')
   auth.searchParams.set('client_id', process.env.ZOHO_CLIENT_ID)
-  // invoices.READ = leer facturas; profile.READ = saber QUÉ correo se logueó.
-  auth.searchParams.set('scope', 'ZohoBooks.invoices.READ,AaaServer.profile.READ')
+  // invoices.READ = cobranza; banking.READ y bills.READ = contabilidad diaria (movimientos de las
+  // cuentas bancarias y facturas de proveedor); profile.READ = saber QUÉ correo se logueó. Todo lectura.
+  auth.searchParams.set('scope', 'ZohoBooks.invoices.READ,ZohoBooks.banking.READ,ZohoBooks.bills.READ,AaaServer.profile.READ')
   auth.searchParams.set('redirect_uri', new URL('/api/zoho/callback', request.url).toString())
   auth.searchParams.set('access_type', 'offline') // pide refresh token
   auth.searchParams.set('prompt', 'consent')      // lo pide SIEMPRE (si no, reconectar no lo devuelve)
