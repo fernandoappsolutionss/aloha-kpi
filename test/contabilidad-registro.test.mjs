@@ -6,7 +6,6 @@ import * as semanas from '../lib/caja/semanas.mjs'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { puedeDirigirCaja } from '../lib/caja/direccion.mjs'
-import { isMaster } from '../lib/current-user.mjs'
 
 let n = 0
 // Zoho da el monto sin signo; débito = entra al banco.
@@ -151,32 +150,36 @@ function accion(dependencias, nombre = 'aprobarRegistro') {
     ...semanas, DIAS, MARGEN, cuentaZoho, faltaPermiso, proponer, firma,
     zohoRefreshToken: async () => 'tok', zohoToken: async () => 'acc',
     listarCuentas: async () => [{ id: 3, empresa: 'ff', nombre: 'F&F BG', numero: '03-01-01-009550' }],
+    puedeDirigirCaja, console: { info() {} },
     ...dependencias,
   })[nombre]
 }
 
-test('la revisión la leen el Master y la administradora; los socios y el resto, no; solo el Master aprueba', async () => {
-  const como = (u) => accion({ requireCurrentCaja: async () => { if (!u) throw new Error('no'); return u }, puedeDirigirCaja, isMaster, revisionDiaria: async () => ({ hoy: '2026-12-16' }) }, 'getContabilidadDiaria')()
+test('la revisión la leen el Master y la administradora; los socios y el resto, no', async () => {
+  const como = (u) => accion({ requireCurrentCaja: async () => { if (!u) throw new Error('no'); return u }, revisionDiaria: async () => ({ hoy: '2026-12-16' }) }, 'getContabilidadDiaria')()
   const master = await como({ rol: 'admin_master', email: 'fperez@teamsolutionss.com' })
-  assert.equal(master.hoy, '2026-12-16'); assert.equal(master.puedeAprobar, true)
+  assert.equal(master.hoy, '2026-12-16')
   const carmen = await como({ rol: 'coordinador', email: 'admin@alohapanama.com' })
-  assert.equal(carmen.hoy, '2026-12-16'); assert.equal(carmen.puedeAprobar, false)
+  assert.equal(carmen.hoy, '2026-12-16')
   assert.equal((await como({ rol: 'coordinador', email: 'vcampos@alohapanama.com' })).error, 'No autorizado')
   assert.equal((await como({ rol: 'admin_general', email: 'froberts@alohapanama.com' })).error, 'No autorizado')
   assert.equal((await como(null)).error, 'No autorizado')
 })
 
-test('aprobarRegistro solo escribe lo que se propone ahora, y solo para un Master', async () => {
+test('aprobarRegistro solo escribe lo que se propone ahora, y solo para la administradora o el Master', async () => {
   const pago = z('2026-12-14', -642, 'vendor_payment', 'manually_added', { payee: 'SERVATEC, S.A.' })
   const fila = renglon('2026-12-14', -642, 'BANCA EN LINEA TRANSFERENCIA A x1 SERVATEC, S.A.')
   const escritos = []
   const zoho = { movimientosZoho: async () => [pago], sinRegistrar: async () => [fila], registrar: async (cuenta, linea) => { escritos.push([cuenta, linea.id, linea.propuesta.accion]) } }
   const vista = `calzar:${pago.transaction_id}`
 
-  const ajeno = accion({ ...zoho, requireCurrentMaster: async () => { throw new Error('no') } })
+  const ajeno = accion({ ...zoho, requireCurrentCaja: async () => { throw new Error('no') } })
   assert.equal((await ajeno(3, fila.transaction_id, vista)).error, 'No autorizado')
+  // Los socios están en la lista de caja, pero no aprueban registros contables.
+  const socio = accion({ ...zoho, requireCurrentCaja: async () => ({ id: 9, rol: 'admin_general', email: 'froberts@alohapanama.com' }) })
+  assert.equal((await socio(3, fila.transaction_id, vista)).error, 'No autorizado')
 
-  const aprobar = accion({ ...zoho, requireCurrentMaster: async () => ({ id: 1 }) })
+  const aprobar = accion({ ...zoho, requireCurrentCaja: async () => ({ id: 2, rol: 'coordinador', email: 'admin@alohapanama.com' }) })
   assert.match((await aprobar(3, fila.transaction_id, 'calzar:999')).error, /cambió en Zoho/, 'la propuesta ya no es la que vio')
   assert.match((await aprobar(3, '404', vista)).error, /cambió en Zoho/, 'el renglón ya no está en la cola')
   assert.equal((await aprobar(8, fila.transaction_id, vista)).error, 'Cuenta sin conexión a Zoho')
@@ -186,10 +189,10 @@ test('aprobarRegistro solo escribe lo que se propone ahora, y solo para un Maste
   assert.equal((await aprobar(3, fila.transaction_id, vista)).ok, true)
   assert.deepEqual(escritos, [[CUENTAS_ZOHO[9550], fila.transaction_id, 'calzar']])
 
-  const rechazo = accion({ ...zoho, requireCurrentMaster: async () => ({ id: 1 }),
+  const rechazo = accion({ ...zoho, requireCurrentCaja: async () => ({ id: 1, rol: 'admin_master', email: 'fperez@teamsolutionss.com' }),
     registrar: async () => { throw Object.assign(new Error('Zoho org 1: consulta incompleta (HTTP 400, código 1002)'), { detalle: 'Transaction does not exist.' }) } })
   assert.equal((await rechazo(3, fila.transaction_id, vista)).error, 'Zoho no lo aceptó: Transaction does not exist.')
-  const sinPermiso = accion({ ...zoho, requireCurrentMaster: async () => ({ id: 1 }),
+  const sinPermiso = accion({ ...zoho, requireCurrentCaja: async () => ({ id: 1, rol: 'admin_master', email: 'fperez@teamsolutionss.com' }),
     registrar: async () => { throw new Error('Zoho org 1: consulta incompleta (HTTP 401, código 57)') } })
   assert.match((await sinPermiso(3, fila.transaction_id, vista)).error, /vuelve a conectar/)
 })
