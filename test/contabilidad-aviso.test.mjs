@@ -25,7 +25,11 @@ test('avisoDiario es un resumen corto por empresa y lo que vence esta semana, co
     facturas: { altavia: { lista: [] }, ff: { lista: [{ vencida: true, adjunto: false, vencimiento: '2025-06-14', proveedor: 'Indaluz & Cía', numero: 'F-1', saldo: 1362.2 }, { vencida: false, adjunto: true }], vencido: 1362.2 } },
     efectivo: { altavia: { fondos: [], negativas: [{ nombre: 'Fondo Fijo Anclas', saldo: -167.36 }] }, ff: { fondos: [{ nombre: 'FSD David', saldo: 1308, anterior: 697 }, { nombre: 'FSD Calle 50', saldo: 548.87, anterior: 453.87 }], negativas: [] } },
     obligaciones: calendario('2026-12-16'),
+    aprobados: [{ dia: '2026-12-15', quien: 'Carmen <Peraza>', monto: -642 }, { dia: '2026-12-15', quien: 'Carmen <Peraza>', monto: 97.5 }, { dia: '2026-12-14', quien: 'Fernando Pérez', monto: 10 }],
   }), 'https://kpi.test')
+  // Lo aprobado ayer, por persona; lo de días anteriores ya salió en su correo.
+  assert.match(a.html, /Registrado ayer<\/h3>.*Carmen &lt;Peraza&gt; aprobó 2 registros en Zoho, por .*739[.,]50 en movimientos/)
+  assert.doesNotMatch(a.html, /Fernando Pérez aprobó/)
   assert.match(a.subject, /pendientes al cierre del 15 dic: 3 pagos por registrar, 4 vencimientos legales en 30 días/)
   // Resumen corto: sin renglones del banco, proveedores ni facturas; eso se ve en KPI.
   assert.doesNotMatch(a.html, /SERVATEC|COMISION|Indaluz|FSD Calle 50|Pago de cliente/)

@@ -150,7 +150,7 @@ function accion(dependencias, nombre = 'aprobarRegistro') {
     ...semanas, DIAS, MARGEN, cuentaZoho, faltaPermiso, proponer, firma,
     zohoRefreshToken: async () => 'tok', zohoToken: async () => 'acc',
     listarCuentas: async () => [{ id: 3, empresa: 'ff', nombre: 'F&F BG', numero: '03-01-01-009550' }],
-    puedeDirigirCaja, console: { info() {} },
+    puedeDirigirCaja, console: { error() {} }, textoPropuesta: (p) => `texto:${p.accion}`, guardarAprobacion: async () => {},
     ...dependencias,
   })[nombre]
 }
@@ -179,7 +179,8 @@ test('aprobarRegistro solo escribe lo que se propone ahora, y solo para la admin
   const socio = accion({ ...zoho, requireCurrentCaja: async () => ({ id: 9, rol: 'admin_general', email: 'froberts@alohapanama.com' }) })
   assert.equal((await socio(3, fila.transaction_id, vista)).error, 'No autorizado')
 
-  const aprobar = accion({ ...zoho, requireCurrentCaja: async () => ({ id: 2, rol: 'coordinador', email: 'admin@alohapanama.com' }) })
+  const historial = []
+  const aprobar = accion({ ...zoho, guardarAprobacion: async (a) => { historial.push(a) }, requireCurrentCaja: async () => ({ id: 2, rol: 'coordinador', email: 'admin@alohapanama.com' }) })
   assert.match((await aprobar(3, fila.transaction_id, 'calzar:999')).error, /cambió en Zoho/, 'la propuesta ya no es la que vio')
   assert.match((await aprobar(3, '404', vista)).error, /cambió en Zoho/, 'el renglón ya no está en la cola')
   assert.equal((await aprobar(8, fila.transaction_id, vista)).error, 'Cuenta sin conexión a Zoho')
@@ -188,6 +189,12 @@ test('aprobarRegistro solo escribe lo que se propone ahora, y solo para la admin
 
   assert.equal((await aprobar(3, fila.transaction_id, vista)).ok, true)
   assert.deepEqual(escritos, [[CUENTAS_ZOHO[9550], fila.transaction_id, 'calzar']])
+  // Queda quién aprobó, qué renglón y qué se registró; los intentos rechazados no dejan rastro.
+  assert.equal(historial.length, 1)
+  assert.deepEqual([historial[0].usuarioId, historial[0].cuentaId, historial[0].linea.id, historial[0].linea.monto, historial[0].registro], [2, 3, fila.transaction_id, -642, 'texto:calzar'])
+  // Zoho ya quedó escrito: un fallo del historial no se le muestra a la persona como error.
+  const sinHistorial = accion({ ...zoho, guardarAprobacion: async () => { throw new Error('tabla caída') }, requireCurrentCaja: async () => ({ id: 2, rol: 'coordinador', email: 'admin@alohapanama.com' }) })
+  assert.equal((await sinHistorial(3, fila.transaction_id, vista)).ok, true)
 
   const rechazo = accion({ ...zoho, requireCurrentCaja: async () => ({ id: 1, rol: 'admin_master', email: 'fperez@teamsolutionss.com' }),
     registrar: async () => { throw Object.assign(new Error('Zoho org 1: consulta incompleta (HTTP 400, código 1002)'), { detalle: 'Transaction does not exist.' }) } })
