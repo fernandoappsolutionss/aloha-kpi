@@ -2,11 +2,59 @@
 import { useEffect, useState } from 'react'
 import Sidebar from '../../../components/Sidebar'
 import TableScroller from '../../../components/TableScroller'
-import { getContabilidadDiaria } from '../../actions/contabilidad'
+import { getContabilidadDiaria, aprobarRegistro } from '../../actions/contabilidad'
 import { usdExacto, fechaCorta } from '../../../components/caja/formato'
 
 const EMPRESAS = [{ id: 'altavia', nombre: 'Altavia' }, { id: 'ff', nombre: 'F&F' }]
 const AVISO = { marginTop: 12, background: 'var(--warn-bg)', border: '1px solid var(--warn-line)', color: 'var(--warn-text)' }
+
+// Renglones del extracto que Zoho tiene sin registrar. Aprobar escribe en Zoho ese renglón y nada más.
+function Cola({ cuenta }) {
+  const [estado, setEstado] = useState({}) // id del renglón → 'enviando' | 'hecho' | texto del error
+  if (!cuenta.cola?.length) return null
+  const aprobar = async (l) => {
+    setEstado((e) => ({ ...e, [l.id]: 'enviando' }))
+    const r = await aprobarRegistro(cuenta.id, l.id, l.firma)
+      .catch(() => ({ error: 'Se cortó la conexión. Revisa en Zoho si quedó hecho antes de reintentar.' }))
+    setEstado((e) => ({ ...e, [l.id]: r?.ok ? 'hecho' : r?.error || 'No se pudo registrar.' }))
+  }
+  const titulo = `cola-${cuenta.id}`
+  return (
+    <>
+      <h3 id={titulo} style={{ fontSize: 14, margin: '20px 0 0' }}>Por registrar en Zoho</h3>
+      <p className="h-sub" style={{ margin: '6px 0 0' }}>
+        {cuenta.cola.length} renglones del extracto sin registrar, {cuenta.cola.filter((l) => l.firma).length} con propuesta. Nada se escribe en Zoho hasta que apruebes cada uno.
+      </p>
+      <TableScroller label={`Por registrar en Zoho, ${cuenta.nombre}`}>
+        <table className="table" style={{ marginTop: 12 }} aria-labelledby={titulo}>
+          <thead><tr><th>Fecha</th><th>Detalle</th><th>Monto</th><th>Propuesta</th><th>Acción</th></tr></thead>
+          <tbody>
+            {cuenta.cola.map((l) => {
+              const e = estado[l.id]
+              return (
+                <tr key={l.id}>
+                  <td style={{ whiteSpace: 'nowrap' }}>{fechaCorta(l.fecha)}</td>
+                  <td style={{ overflowWrap: 'anywhere', maxWidth: 280 }}>{l.detalle}</td>
+                  <td style={{ whiteSpace: 'nowrap' }}>{usdExacto(l.monto)}</td>
+                  <td style={{ minWidth: 220 }}>{l.propuesta || 'Sin propuesta todavía: se resuelve en Zoho'}</td>
+                  <td style={{ minWidth: 130 }}>
+                    {e === 'hecho' && <span role="status">✅ Registrado en Zoho</span>}
+                    {e !== 'hecho' && l.firma && (
+                      <button type="button" className="btn btn--primary" disabled={e === 'enviando'} onClick={() => aprobar(l)}>
+                        {e === 'enviando' ? 'Registrando…' : 'Aprobar'}
+                      </button>
+                    )}
+                    {e && e !== 'hecho' && e !== 'enviando' && <p role="alert" className="alert alert--error" style={{ marginTop: 8 }}>{e}</p>}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </TableScroller>
+    </>
+  )
+}
 
 function Cuenta({ c }) {
   return (
@@ -24,7 +72,7 @@ function Cuenta({ c }) {
           </p>
         )}
         {c.pendientes.length === 0
-          ? <p role="status" style={{ marginTop: 12 }}>✅ Todo lo del banco está en Zoho y todo lo de Zoho está en el banco.</p>
+          ? <p role="status" style={{ marginTop: 12 }}>✅ Todo lo del extracto de Caja está en Zoho y todo lo de Zoho está en el extracto.</p>
           : (
             <TableScroller label={`Pendientes de ${c.nombre}`}>
               <table className="table" style={{ marginTop: 12 }}>
@@ -43,6 +91,7 @@ function Cuenta({ c }) {
               </table>
             </TableScroller>
           )}
+        <Cola cuenta={c} />
       </>}
     </section>
   )
@@ -89,7 +138,7 @@ export default function ContabilidadPage() {
   }, [])
 
   const cuentas = datos ? datos.cuentas.filter((c) => c.empresa === empresa) : []
-  const pendientes = (id) => datos.cuentas.filter((c) => c.empresa === id).reduce((n, c) => n + (c.pendientes?.length || 0), 0)
+  const porRegistrar = (id) => datos.cuentas.filter((c) => c.empresa === id).reduce((n, c) => n + (c.cola?.length || 0), 0)
 
   return (
     <div className="shell">
@@ -109,11 +158,11 @@ export default function ContabilidadPage() {
             {EMPRESAS.map((e) => (
               <button key={e.id} aria-pressed={empresa === e.id} type="button"
                 className={`btn${empresa === e.id ? ' btn--primary' : ''}`} onClick={() => setEmpresa(e.id)}>
-                {e.nombre} · {pendientes(e.id)} pendientes
+                {e.nombre} · {porRegistrar(e.id)} por registrar
               </button>
             ))}
           </div>
-          <p className="h-sub" style={{ marginTop: 0 }}>Revisión desde el {fechaCorta(datos.desde)}. KPI solo lee: los registros se siguen haciendo en Zoho.</p>
+          <p className="h-sub" style={{ marginTop: 0 }}>Revisión desde el {fechaCorta(datos.desde)}. KPI propone; en Zoho solo se registra lo que apruebes aquí.</p>
           {cuentas.map((c) => <Cuenta key={c.id} c={c} />)}
           <Facturas f={datos.facturas[empresa]} />
         </>}

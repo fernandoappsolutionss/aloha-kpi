@@ -30,8 +30,10 @@ export async function GET(request) {
   auth.searchParams.set('response_type', 'code')
   auth.searchParams.set('client_id', process.env.ZOHO_CLIENT_ID)
   // invoices.READ = cobranza; banking.READ y bills.READ = contabilidad diaria (movimientos de las
-  // cuentas bancarias y facturas de proveedor); profile.READ = saber QUÉ correo se logueó. Todo lectura.
-  auth.searchParams.set('scope', 'ZohoBooks.invoices.READ,ZohoBooks.banking.READ,ZohoBooks.bills.READ,AaaServer.profile.READ')
+  // cuentas bancarias y facturas de proveedor); profile.READ = saber QUÉ correo se logueó.
+  // Único permiso de escritura: banking.CREATE, para calzar y categorizar renglones del extracto
+  // cuando un Master lo aprueba. expenses.READ = copiar la cuenta de un gasto anterior igual.
+  auth.searchParams.set('scope', 'ZohoBooks.invoices.READ,ZohoBooks.banking.READ,ZohoBooks.banking.CREATE,ZohoBooks.bills.READ,ZohoBooks.expenses.READ,AaaServer.profile.READ')
   auth.searchParams.set('redirect_uri', new URL('/api/zoho/callback', request.url).toString())
   auth.searchParams.set('access_type', 'offline') // pide refresh token
   auth.searchParams.set('prompt', 'consent')      // lo pide SIEMPRE (si no, reconectar no lo devuelve)
