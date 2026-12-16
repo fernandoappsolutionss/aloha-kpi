@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { proponer, registrar, firma } from '../lib/contabilidad/registro.mjs'
+import { proponer, registrar, firma, pista } from '../lib/contabilidad/registro.mjs'
 import { sinRegistrar, CUENTAS_ZOHO, ORGS_EMPRESA, faltaPermiso } from '../lib/contabilidad/zoho.mjs'
 import { cruzar, motivo } from '../lib/contabilidad/cruce.mjs'
 import { soloDigitos } from '../lib/caja/extracto.mjs'
@@ -55,6 +55,16 @@ test('propone el gasto solo si las veces anteriores fueron todas a la misma cuen
   assert.equal(por(-3.1), null, 'dos cuentas distintas en el historial: no se adivina')
   assert.equal(por(-9), null, 'una sola vez no es costumbre')
   assert.equal(por(5.2), null, 'una entrada de dinero no es un gasto')
+})
+
+test('pista explica qué falta en Zoho y solo nombra una factura si el banco nombra al proveedor', () => {
+  const facturas = [{ numero: 'F-9', proveedor: 'MOVEMEDIA, S.A.', saldo: 400 }, { numero: 'F-3', proveedor: 'Cochez', saldo: 330 }]
+  const l = (monto, detalle) => ({ monto, detalle })
+  assert.match(pista(l(-400, 'BANCA EN LINEA TRANSFERENCIA A x1 MOVEMEDIA, S.A'), facturas), /factura F-9 de MOVEMEDIA/)
+  assert.match(pista(l(-330, 'BANCA EN LINEA TRANSFERENCIA A x1 MOVEMEDIA, S.A'), facturas), /No hay pago ni factura/)
+  assert.match(pista(l(-12, 'ALGO')), /No hay pago ni factura/)
+  assert.match(pista(l(97.5, 'BANCA MOVIL TRANSFERENCIA DE ESILDA')), /No hay un pago de cliente/)
+  assert.match(pista(l(818, 'DEPOSITO YAPPY - alohapanama (8 TRANSACCIONES)')), /no suman este depósito/)
 })
 
 // Zoho de mentira: guarda cada llamada y responde lo que se le programe por ruta.

@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { cruzar, esLote, motivo, normalizarZoho } from '../lib/contabilidad/cruce.mjs'
-import { CUENTAS_ZOHO, movimientosZoho, facturasVencidas, faltaPermiso } from '../lib/contabilidad/zoho.mjs'
+import { CUENTAS_ZOHO, movimientosZoho, facturasPorPagar, efectivo, faltaPermiso } from '../lib/contabilidad/zoho.mjs'
+import { resumenFondo } from '../lib/contabilidad/efectivo.mjs'
 import { CUENTAS } from '../lib/caja/semilla-datos.mjs'
 import { soloDigitos } from '../lib/caja/extracto.mjs'
 
@@ -111,16 +112,38 @@ test('movimientosZoho pagina con rango de fechas y sin filter_by', async () => {
   await assert.rejects(movimientosZoho({ orgId: '1', accountId: 'A' }, 'a', 'b', 't', async () => ({ banktransactions: [] })), /paginación sin confirmar/)
 })
 
-test('facturasVencidas deja solo las que tienen saldo, de la más vieja a la más nueva', async () => {
-  const consultar = async () => ({ bills: [
-    { bill_id: 2, vendor_name: ' Naturgy ', bill_number: 'F-2', due_date: '2026-12-01', balance: 169.41 },
+test('facturasPorPagar deja solo las que tienen saldo, de la más vieja a la más nueva', async () => {
+  const pedidos = []
+  const consultar = async (orgId, path, filtros) => { pedidos.push([path, filtros]); return { bills: [
+    { bill_id: 2, vendor_name: ' Naturgy ', bill_number: 'F-2', due_date: '2026-12-01', balance: 169.41, has_attachment: true },
     { bill_id: 1, vendor_name: 'Indaluz', bill_number: 'F-1', due_date: '2025-06-14', balance: '1362.20' },
     { bill_id: 3, vendor_name: 'Pagada', bill_number: 'F-3', due_date: '2026-11-01', balance: 0 },
-  ] })
-  assert.deepEqual(await facturasVencidas('667522360', 't', consultar), [
-    { id: '1', proveedor: 'Indaluz', numero: 'F-1', vencimiento: '2025-06-14', saldo: 1362.2 },
-    { id: '2', proveedor: 'Naturgy', numero: 'F-2', vencimiento: '2026-12-01', saldo: 169.41 },
+  ] } }
+  assert.deepEqual(await facturasPorPagar('667522360', 't', consultar), [
+    { id: '1', proveedor: 'Indaluz', numero: 'F-1', vencimiento: '2025-06-14', saldo: 1362.2, adjunto: false },
+    { id: '2', proveedor: 'Naturgy', numero: 'F-2', vencimiento: '2026-12-01', saldo: 169.41, adjunto: true },
   ])
+  assert.deepEqual(pedidos, [['bills', { filter_by: 'Status.Unpaid', per_page: '200' }]])
+})
+
+test('efectivo: lo cobrado desde el último depósito, lo que quedó de antes y las cajas en negativo', async () => {
+  const mov = (date, monto) => z(date, monto, monto > 0 ? 'customer_payment' : 'transfer_fund')
+  const consultar = async (orgId, path, filtros) => path === 'bankaccounts'
+    ? { bankaccounts: [
+      { account_id: 'F1', account_name: 'Fondos sin depositar David', account_type: 'cash', is_active: true, balance: 1308 },
+      { account_id: 'F2', account_name: 'Fondo sin Depositar Anclas Mall', account_type: 'cash', is_active: true, balance: 0 },
+      { account_id: 'F3', account_name: 'Fondo Fijo Anclas Mall', account_type: 'cash', is_active: true, balance: -167.36 },
+      { account_id: 'B1', account_name: 'Banco General', account_type: 'bank', is_active: true, balance: -5 },
+    ] }
+    : { banktransactions: filtros.account_id === 'F1'
+      ? [mov('2026-12-15', 95), mov('2026-12-05', 108), mov('2026-11-30', 108), mov('2026-11-30', -429.04), mov('2026-11-30', -558.5), mov('2026-11-27', 108)] : [],
+    page_context: { has_more_page: false } }
+  const r = await efectivo('667522360', '2026-10-17', '2026-12-16', 't', consultar)
+  assert.deepEqual(r.fondos, [{ id: 'F1', nombre: 'Fondos sin depositar David', saldo: 1308,
+    deposito: { fecha: '2026-11-30', monto: 987.54 }, cobros: 2, cobrado: 203, desde: '2026-12-05', anterior: 1105 }])
+  assert.deepEqual(r.negativas, [{ nombre: 'Fondo Fijo Anclas Mall', saldo: -167.36 }])
+  assert.deepEqual(resumenFondo(140, [mov('2026-12-01', 50), mov('2026-12-03', 90)]),
+    { saldo: 140, deposito: null, cobros: 2, cobrado: 140, desde: '2026-12-01', anterior: 0 })
 })
 
 test('faltaPermiso distingue el token sin permiso de otros errores', () => {
