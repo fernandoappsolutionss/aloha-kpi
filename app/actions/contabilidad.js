@@ -6,7 +6,8 @@ import { hoyPanama, sumarDias } from '../../lib/caja/semanas.mjs'
 import { zohoRefreshToken } from '../../lib/zoho-conexion'
 import { DIAS, MARGEN, cuentaZoho, movimientosZoho, sinRegistrar, faltaPermiso } from '../../lib/contabilidad/zoho.mjs'
 import { proponer, registrar, firma } from '../../lib/contabilidad/registro.mjs'
-import { revisionDiaria } from '../../lib/contabilidad/revision'
+import { revisionDiaria, textoPropuesta } from '../../lib/contabilidad/revision'
+import { guardarAprobacion } from '../../lib/contabilidad/historial'
 
 // Actividades diarias 1, 2 y 3 de contabilidad: la revisión completa vive en lib/contabilidad/revision.js.
 // La leen y la accionan el Master y la administradora (puedeDirigirCaja); nadie más de la lista de caja.
@@ -32,8 +33,9 @@ export async function aprobarRegistro(cuentaId, lineaId, firmaVista) {
     const linea = proponer([...libros, ...cola]).find((l) => l.id === String(lineaId))
     if (!linea?.propuesta || firma(linea.propuesta) !== firmaVista) return { error: 'Este renglón cambió en Zoho desde que cargaste la pantalla. Vuelve a cargarla.' }
     await registrar(zoho, linea, refresh)
-    // shortcut: quién aprobó solo queda en los registros de Vercel; pasar a una tabla cuando se haga el historial.
-    console.info('[contabilidad] aprobado', JSON.stringify({ usuario: u.id, cuenta: cuentaId, renglon: String(lineaId), firma: firmaVista }))
+    // Zoho ya quedó escrito: si el historial falla, no se le dice a la persona que reintente.
+    await guardarAprobacion({ usuarioId: u.id, cuentaId, linea, registro: textoPropuesta(linea.propuesta) })
+      .catch((e) => console.error('[contabilidad] aprobado sin historial', JSON.stringify({ usuario: u.id, cuenta: cuentaId, renglon: String(lineaId) }), e?.message))
     return { ok: true }
   } catch (e) {
     if (faltaPermiso(e)) return { error: 'Zoho no dio permiso para registrar. Entra a Conexión Zoho y vuelve a conectar.' }

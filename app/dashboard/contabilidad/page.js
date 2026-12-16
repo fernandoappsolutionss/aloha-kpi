@@ -168,6 +168,34 @@ function Efectivo({ e }) {
   )
 }
 
+// Lo que ya se aprobó y quedó registrado en Zoho: quién, cuándo y qué.
+function Aprobados({ lista }) {
+  if (!lista.length) return null
+  return (
+    <section className="card" style={{ padding: 20, marginBottom: 16 }} aria-labelledby="contabilidad-aprobados">
+      <h2 id="contabilidad-aprobados" style={{ fontSize: 16, margin: 0 }}>Aprobado en los últimos 7 días</h2>
+      <p className="h-sub" style={{ margin: '6px 0 0' }}>{lista.length} renglones registrados en Zoho desde esta pantalla.</p>
+      <TableScroller label="Aprobado en los últimos 7 días">
+        <table className="table" style={{ marginTop: 12 }}>
+          <thead><tr><th>Aprobado</th><th>Quién</th><th>Cuenta</th><th>Renglón del banco</th><th>Monto</th><th>Qué se registró</th></tr></thead>
+          <tbody>
+            {lista.map((a) => (
+              <tr key={a.id}>
+                <td style={{ whiteSpace: 'nowrap' }}>{fechaCorta(a.dia)} · {a.hora}</td>
+                <td style={{ minWidth: 130 }}>{a.quien}</td>
+                <td style={{ minWidth: 110 }}>{a.cuenta}</td>
+                <td style={{ overflowWrap: 'anywhere', maxWidth: 260 }}>{fechaCorta(a.fecha)} · {a.detalle}</td>
+                <td style={{ whiteSpace: 'nowrap' }}>{usdExacto(a.monto)}</td>
+                <td style={{ minWidth: 220 }}>{a.registro}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroller>
+    </section>
+  )
+}
+
 // Vencimientos legales y fiscales de Panamá y Venezuela. KPI avisa; presentar y firmar es de un profesional.
 function Obligaciones({ o }) {
   if (!o) return null
@@ -258,6 +286,7 @@ export default function ContabilidadPage() {
           {cuentas.map((c) => <Cuenta key={c.id} c={c} />)}
           <Efectivo e={datos.efectivo[empresa]} />
           <Facturas f={datos.facturas[empresa]} />
+          <Aprobados lista={datos.aprobados.filter((a) => a.empresa === empresa)} />
           <Obligaciones o={datos.obligaciones} />
         </>}
       </main>
