@@ -6,11 +6,12 @@ import { hoyPanama, sumarDias, diasEntre } from '../../lib/caja/semanas.mjs'
 import { zohoRefreshToken } from '../../lib/zoho-conexion'
 import { zohoToken } from '../../lib/zoho-cobranza.mjs'
 import { cruzar, motivo } from '../../lib/contabilidad/cruce.mjs'
-import { CUENTAS_ZOHO, ORGS_EMPRESA, movimientosZoho, sinRegistrar, facturasVencidas, faltaPermiso } from '../../lib/contabilidad/zoho.mjs'
-import { proponer, registrar, firma } from '../../lib/contabilidad/registro.mjs'
+import { CUENTAS_ZOHO, ORGS_EMPRESA, movimientosZoho, sinRegistrar, facturasPorPagar, efectivo, faltaPermiso } from '../../lib/contabilidad/zoho.mjs'
+import { proponer, registrar, firma, pista } from '../../lib/contabilidad/registro.mjs'
 
 const DIAS = 21 // lo que se revisa
 const MARGEN = 7 // días extra que se cargan para que el borde del rango tenga con qué calzar
+const DIAS_EFECTIVO = 60 // hasta dónde se busca el último depósito de efectivo al banco
 const TIPOS = { customer_payment: 'Pago de cliente', vendor_payment: 'Pago a proveedor', expense: 'Gasto', journal: 'Asiento manual', transfer_fund: 'Traspaso', deposit: 'Depósito' }
 const r2 = (n) => Math.round(n * 100) / 100
 const mensaje = (e) => faltaPermiso(e)
@@ -39,6 +40,19 @@ export async function getContabilidadDiaria() {
     await zohoToken(refresh) // se renueva una vez, antes de abrir las colas por organización
     const [cuentas, movs] = await Promise.all([listarCuentas(), movimientosDesde(carga)])
 
+    // Facturas por pagar y efectivo, por empresa. Va primero: la cola usa las facturas.
+    const porEmpresa = Object.fromEntries(await Promise.all(Object.entries(ORGS_EMPRESA).map(async ([empresa, orgId]) => {
+      const [facturas, caja] = await Promise.all([
+        facturasPorPagar(orgId, refresh).then((todas) => {
+          const lista = todas.map((f) => ({ ...f, vencida: f.vencimiento < hoy }))
+          return { lista, total: r2(lista.reduce((s, f) => s + f.saldo, 0)), vencido: r2(lista.filter((f) => f.vencida).reduce((s, f) => s + f.saldo, 0)) }
+        }, (e) => ({ error: mensaje(e) })),
+        efectivo(orgId, sumarDias(hoy, -DIAS_EFECTIVO), hoy, refresh).then((r) => ({
+          ...r, fondos: r.fondos.map((f) => ({ ...f, dias: f.desde ? diasEntre(f.desde, hoy) : null })),
+        }), (e) => ({ error: mensaje(e) })),
+      ])
+      return [empresa, { facturas, efectivo: caja }]
+    })))
     const revisar = cuentas.map((c) => ({ ...c, zoho: cuentaZoho(c) })).filter((c) => c.zoho)
     const porCuenta = Promise.all(revisar.map(async (c) => {
       const base = { id: c.id, empresa: c.empresa, nombre: c.nombre }
@@ -52,19 +66,14 @@ export async function getContabilidadDiaria() {
             detalle: [TIPOS[z.tipo] || z.tipo, z.nombre, z.referencia].filter(Boolean).join(' · '), motivo: motivo(z) })),
         ].sort((a, b) => b.fecha.localeCompare(a.fecha))
         const cola = proponer([...zoho, ...await sinRegistrar(c.zoho, refresh)]).map((l) => ({
-          id: l.id, fecha: l.fecha, monto: l.monto, detalle: l.detalle, propuesta: textoPropuesta(l.propuesta), firma: firma(l.propuesta),
+          id: l.id, fecha: l.fecha, monto: l.monto, detalle: l.detalle, firma: firma(l.propuesta),
+          propuesta: l.propuesta ? textoPropuesta(l.propuesta) : pista(l, porEmpresa[c.empresa]?.facturas.lista),
         }))
         return { ...base, hasta: r.hasta, atraso: r.hasta ? diasEntre(r.hasta, hoy) : null, calzados: r.calzados, enTransito: r.enTransito, pendientes, cola }
       } catch (e) { return { ...base, error: mensaje(e) } }
     }))
-    const porEmpresa = Promise.all(Object.entries(ORGS_EMPRESA).map(async ([empresa, orgId]) => {
-      try {
-        const lista = await facturasVencidas(orgId, refresh)
-        return [empresa, { lista, total: r2(lista.reduce((s, f) => s + f.saldo, 0)) }]
-      } catch (e) { return [empresa, { error: mensaje(e) }] }
-    }))
-    const [resultado, facturas] = await Promise.all([porCuenta, porEmpresa])
-    return { hoy, desde, cuentas: resultado, facturas: Object.fromEntries(facturas) }
+    const pick = (k) => Object.fromEntries(Object.entries(porEmpresa).map(([empresa, v]) => [empresa, v[k]]))
+    return { hoy, desde, cuentas: await porCuenta, facturas: pick('facturas'), efectivo: pick('efectivo') }
   } catch (e) { return { error: mensaje(e) } }
 }
 
