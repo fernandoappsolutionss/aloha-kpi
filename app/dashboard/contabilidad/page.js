@@ -1,9 +1,11 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import Sidebar from '../../../components/Sidebar'
+import ContabilidadNavigation from '../../../components/ContabilidadNavigation'
 import TableScroller from '../../../components/TableScroller'
 import { getContabilidadDiaria, aprobarRegistro, indicarGasto } from '../../actions/contabilidad'
 import { usdExacto, fechaCorta } from '../../../components/caja/formato'
+import { ImportarExtracto } from '../../../components/caja/ImportarExtracto'
 
 const EMPRESAS = [{ id: 'altavia', nombre: 'Altavia' }, { id: 'ff', nombre: 'F&F' }]
 const AVISO = { marginTop: 12, background: 'var(--warn-bg)', border: '1px solid var(--warn-line)', color: 'var(--warn-text)' }
@@ -103,7 +105,7 @@ function Cuenta({ c, cuentasGasto }) {
         </p>
         {(c.atraso === null || c.atraso > 2) && (
           <p role="alert" className="alert" style={AVISO}>
-            ⚠️ {c.atraso === null ? 'Esta cuenta no tiene extracto.' : `El extracto tiene ${c.atraso} días de atraso.`} Sube el más reciente en Curva 13 · Caja para revisar hasta ayer.
+            ⚠️ {c.atraso === null ? 'Esta cuenta no tiene extracto.' : `El extracto tiene ${c.atraso} días de atraso.`} Sube el más reciente arriba, en «Subir extracto», para revisar hasta ayer.
           </p>
         )}
         {c.esperanZoho > 0 && (
@@ -222,11 +224,12 @@ export default function ContabilidadPage() {
   const [error, setError] = useState('')
   const [empresa, setEmpresa] = useState('altavia')
 
-  useEffect(() => {
+  const cargar = useCallback(() => {
     getContabilidadDiaria()
-      .then((r) => { if (r?.error) setError(r.error); else setDatos(r) })
+      .then((r) => { if (r?.error) setError(r.error); else { setError(''); setDatos(r) } })
       .catch(() => setError('No se pudo cargar la revisión. Intenta de nuevo.'))
   }, [])
+  useEffect(() => { cargar() }, [cargar])
 
   const cuentas = datos ? datos.cuentas.filter((c) => c.empresa === empresa) : []
   const porRegistrar = (id) => datos.cuentas.filter((c) => c.empresa === id).reduce((n, c) => n + (c.cola?.length || 0), 0)
@@ -235,9 +238,10 @@ export default function ContabilidadPage() {
     <div className="shell">
       <Sidebar rol="admin_general" />
       <main id="main-content" data-page-state={!datos && !error ? 'loading' : error ? 'error' : 'ready'} className="main operations-page">
+        <ContabilidadNavigation />
         <div className="main__head">
           <div>
-            <div className="label" style={{ marginBottom: 10 }}>Finanzas · Altavia y F&amp;F</div>
+            <div className="label" style={{ marginBottom: 10 }}>Contabilidad · Altavia y F&amp;F</div>
             <h1 className="h-title">Contabilidad diaria</h1>
             <p className="h-sub">Cada movimiento del banco, listo para aprobar o para que digas qué es. Más abajo: efectivo, facturas por pagar y vencimientos legales.</p>
           </div>
@@ -254,10 +258,11 @@ export default function ContabilidadPage() {
             ))}
           </div>
           <ol className="h-sub" style={{ marginTop: 0, paddingLeft: 20 }}>
-            <li>Sube el extracto del día en Curva 13 · Caja.</li>
+            <li>Sube el extracto del día aquí abajo.</li>
             <li>Aprueba lo que KPI ya propone.</li>
             <li>Donde KPI no sabe, dile qué gasto es: lo recordará para la próxima vez.</li>
           </ol>
+          <ImportarExtracto onCambio={cargar} />
           <p className="h-sub">Revisión desde el {fechaCorta(datos.desde)}. En Zoho solo se registra lo que decidas aquí.</p>
           {cuentas.map((c) => <Cuenta key={c.id} c={c} cuentasGasto={datos.cuentasGasto[empresa] || []} />)}
           <Efectivo e={datos.efectivo[empresa]} />

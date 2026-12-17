@@ -24,6 +24,7 @@
 
 import { esRutaHistorial, HISTORIAL_HREF } from './historial-navigation.mjs'
 import { hrefKpiMensual } from './centro-navigation.mjs'
+import { esRutaContabilidad, CONTABILIDAD_HREF } from './contabilidad-navigation.mjs'
 
 const cubre = (href, path) => path === href || path.startsWith(`${href}/`)
 
@@ -38,6 +39,8 @@ export function hrefActivo(path, hrefs) {
   // Metas, Alertas y Reportes conservan sus enlaces y se agrupan en Historial.
   // La agrupación solo rige si ese acceso existe en este menú (no en centros).
   if (hrefs?.includes(HISTORIAL_HREF) && esRutaHistorial(path)) return HISTORIAL_HREF
+  // La curva de la caja es una pantalla de Contabilidad para quien tiene ese acceso en el menú.
+  if (hrefs?.includes(CONTABILIDAD_HREF) && esRutaContabilidad(path)) return CONTABILIDAD_HREF
   const kpi = hrefKpiMensual(path)
   if (kpi && hrefs?.includes(kpi)) return kpi
   let activo = null
