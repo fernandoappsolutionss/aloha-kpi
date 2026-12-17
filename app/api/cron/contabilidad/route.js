@@ -1,6 +1,7 @@
 import { rechazoCron } from '../../../../lib/cron-auth.mjs'
 import { revisionDiaria } from '../../../../lib/contabilidad/revision'
 import { avisoDiario } from '../../../../lib/contabilidad/aviso.mjs'
+import { sugerirConIA } from '../../../../lib/contabilidad/reglas'
 import { sendEmail } from '../../../../lib/email'
 import { ADMIN_MASTER_EMAIL } from '../../../../lib/current-user.mjs'
 import { CORREO_ADMINISTRADORA } from '../../../../lib/caja/direccion.mjs'
@@ -15,9 +16,14 @@ const COPIAS = [ADMIN_MASTER_EMAIL, 'vcampos@alohapanama.com', 'froberts@alohapa
 export async function GET(request) {
   const rechazo = rechazoCron(request, process.env.CRON_SECRET)
   if (rechazo) return rechazo
-  const aviso = avisoDiario(await revisionDiaria(), process.env.APP_BASE_URL || 'https://aloha-kpi.vercel.app')
-  if (!aviso) return Response.json({ ok: true, enviado: false })
-  const r = await sendEmail({ to: CORREO_ADMINISTRADORA, cc: COPIAS, ...aviso })
+  const revision = await revisionDiaria()
+  const aviso = avisoDiario(revision, process.env.APP_BASE_URL || 'https://aloha-kpi.vercel.app')
+  const r = aviso ? await sendEmail({ to: CORREO_ADMINISTRADORA, cc: COPIAS, ...aviso }) : { sent: true }
   if (!r.sent) console.error('[contabilidad]', r.reason)
-  return Response.json({ ok: r.sent, enviado: r.sent }, { status: r.sent ? 200 : 502 })
+  // Después del aviso, para que una IA lenta o caída nunca lo frene: lo que KPI no supo proponer se le
+  // pregunta a la IA y queda como sugerencia en la pantalla. Solo en Vercel hay credencial; sin ella no pregunta.
+  const sugeridas = await sugerirConIA(revision, process.env.AI_GATEWAY_API_KEY || request.headers.get('x-vercel-oidc-token'))
+    .catch((e) => { console.error('[contabilidad] IA', e?.message); return 0 })
+  console.log('[contabilidad] sugerencias de IA', sugeridas)
+  return Response.json({ ok: r.sent, enviado: Boolean(aviso) && r.sent, sugeridas }, { status: r.sent ? 200 : 502 })
 }
