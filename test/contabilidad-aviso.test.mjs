@@ -30,7 +30,7 @@ test('avisoDiario es un resumen corto por empresa y lo que vence esta semana, co
   // Lo aprobado ayer, por persona; lo de días anteriores ya salió en su correo.
   assert.match(a.html, /Registrado ayer<\/h3>.*Carmen &lt;Peraza&gt; aprobó 2 registros en Zoho, por .*739[.,]50 en movimientos/)
   assert.doesNotMatch(a.html, /Fernando Pérez aprobó/)
-  assert.match(a.subject, /pendientes al cierre del 15 dic: 3 pagos por registrar, 4 vencimientos legales en 30 días/)
+  assert.match(a.subject, /pendientes al cierre del 15 dic: 3 pagos por registrar, 3 vencimientos legales en 30 días/)
   // Resumen corto: sin renglones del banco, proveedores ni facturas; eso se ve en KPI.
   assert.doesNotMatch(a.html, /SERVATEC|COMISION|Indaluz|FSD Calle 50|Pago de cliente/)
   assert.match(a.html, /<strong>3<\/strong> renglones del banco por registrar en Zoho, 1 con propuesta/)
@@ -42,10 +42,10 @@ test('avisoDiario es un resumen corto por empresa y lo que vence esta semana, co
   assert.match(a.html, /<strong>1<\/strong> facturas de proveedor vencidas por .*1[.,]362[.,]20/)
   assert.match(a.html, /1 facturas por pagar sin comprobante/)
   // Recordatorios legales de Panamá a 30 días, con el municipio; Venezuela se queda en la pantalla.
-  assert.match(a.html, /31 dic · Impuesto municipal del mes[^<]* · <strong[^>]*>sin responsable/)
+  assert.match(a.html, /31 dic · Impuesto municipal del mes[^<]* · Servatec/)
   assert.match(a.html, /31 dic · Planilla de la CSS[^<]* · Servatec/)
-  assert.match(a.html, /15 ene · Tasa única[^<]* · <strong[^>]*>sin responsable/)
-  assert.match(a.html, /<li>Agente residente de cada S\.A\. · <strong[^>]*>sin responsable/)
+  assert.match(a.html, /<li>Beneficiario final[^<]* · <strong[^>]*>sin responsable/)
+  assert.doesNotMatch(a.html, /Tasa única|Agente residente/)
   assert.doesNotMatch(a.html, /Valencia|ISLR|Venezuela|31 ene/)
   assert.match(a.html, /href="https:\/\/kpi\.test\/dashboard\/contabilidad"/)
 })

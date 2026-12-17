@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import Sidebar from '../../../../components/Sidebar'
+import ContabilidadNavigation from '../../../../components/ContabilidadNavigation'
 import TableScroller from '../../../../components/TableScroller'
 import { getCierreMensual } from '../../../actions/contabilidad'
 import { mesAnterior } from '../../../../lib/contabilidad/cierre.mjs'
@@ -130,9 +131,10 @@ export default function CierreMensualPage() {
     <div className="shell">
       <Sidebar rol="admin_general" />
       <main id="main-content" data-page-state={!datos && !error ? 'loading' : error ? 'error' : 'ready'} className="main operations-page">
+        <ContabilidadNavigation />
         <div className="main__head">
           <div>
-            <div className="label" style={{ marginBottom: 10 }}>Finanzas · Altavia y F&amp;F</div>
+            <div className="label" style={{ marginBottom: 10 }}>Contabilidad · Altavia y F&amp;F</div>
             <h1 className="h-title">Cierre mensual</h1>
             <p className="h-sub">Conciliación bancaria, estado de resultados, balance y depreciación del mes, con los datos de Zoho. Solo consulta: aquí nada se registra.</p>
           </div>

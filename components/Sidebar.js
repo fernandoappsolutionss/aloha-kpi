@@ -9,6 +9,7 @@ import useResumenEntrenamiento from './entrenamiento/useResumenEntrenamiento'
 import ResumenEntrenamiento from './entrenamiento/ResumenEntrenamiento'
 import { rolesQueFirma, tienePlanPropio } from '../lib/entrenamiento/oficio/progreso'
 import { hrefActivo } from './nav-activo.mjs'
+import { accesoContabilidad } from './contabilidad-navigation.mjs'
 import { resolveAccess } from './access-control.mjs'
 import Logo from './Logo'
 import ThemeToggle from './ThemeToggle'
@@ -232,8 +233,7 @@ export default function Sidebar({ rol, centroNombre, centroId }) {
   ]
   const configItems = [
     ...(access.canViewZoho ? [{ label: 'Conexión Zoho', icon: 'doc', href: '/dashboard/zoho' }] : []),
-    ...(access.canViewCaja ? [{ label: 'Curva 13 · Caja', icon: 'sheet', href: '/dashboard/caja' }] : []),
-    ...(access.canViewContabilidad ? [{ label: 'Contabilidad diaria', icon: 'sheet', href: '/dashboard/contabilidad' }, { label: 'Cierre mensual', icon: 'sheet', href: '/dashboard/contabilidad/cierre' }] : []),
+    ...accesoContabilidad(access),
     ...(access.isMaster || access.isReadonlyGlobal ? [{ label: 'Referidos', icon: 'users', href: '/dashboard/referidos' }] : []),
     ...(canViewCentersPage ? [{ label: 'Gestión centros', icon: 'building', href: '/dashboard/centros' }] : []),
     ...(canViewUsersPage ? [{ label: 'Usuarios', icon: 'users', href: '/dashboard/usuarios' }] : []),

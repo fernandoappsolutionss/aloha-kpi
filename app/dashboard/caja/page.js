@@ -1,6 +1,7 @@
 'use client'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Sidebar from '../../../components/Sidebar'
+import ContabilidadNavigation from '../../../components/ContabilidadNavigation'
 import TableScroller from '../../../components/TableScroller'
 import { getCaja } from '../../actions/caja'
 import { CurvaCaja } from '../../../components/caja/CurvaCaja'
@@ -46,9 +47,10 @@ export default function CajaPage() {
     <div className="shell">
       <Sidebar rol="admin_general" />
       <main id="main-content" data-page-state={!datos && !error ? 'loading' : error ? 'error' : 'ready'} className="main operations-page">
+        <ContabilidadNavigation />
         <div className="main__head">
           <div>
-            <div className="label" style={{ marginBottom: 10 }}>Finanzas · Altavia y F&amp;F</div>
+            <div className="label" style={{ marginBottom: 10 }}>Contabilidad · Altavia y F&amp;F</div>
             <h1 className="h-title">Curva de 13 semanas</h1>
             <p className="h-sub">Caja real del banco, pagos programados y cuánto queda disponible cada semana.</p>
           </div>
