@@ -9,6 +9,7 @@
     { "path": "/api/cron/cobranza-zoho", "schedule": "0 0 * * 2-6" },
     { "path": "/api/cron/estadisticas-semana", "schedule": "0 11 * * *" },
     { "path": "/api/cron/referidos", "schedule": "30 9 * * *" },
-    { "path": "/api/cron/contabilidad", "schedule": "0 12 * * *" }
+    { "path": "/api/cron/contabilidad", "schedule": "0 12 * * *" },
+    { "path": "/api/cron/contabilidad-corte", "schedule": "0 23 * * 1-5" }
   ]
 }
