@@ -4,11 +4,12 @@ import { puedeDirigirCaja } from '../../lib/caja/direccion.mjs'
 import { listarCuentas } from '../../lib/caja/repo'
 import { hoyPanama, sumarDias } from '../../lib/caja/semanas.mjs'
 import { zohoRefreshToken } from '../../lib/zoho-conexion'
-import { DIAS, MARGEN, cuentaZoho, movimientosZoho, sinRegistrar, faltaPermiso } from '../../lib/contabilidad/zoho.mjs'
-import { proponer, registrar, firma } from '../../lib/contabilidad/registro.mjs'
+import { DIAS, MARGEN, cuentaZoho, movimientosZoho, sinRegistrar, facturasPorPagar, cuentasDeGasto, faltaPermiso } from '../../lib/contabilidad/zoho.mjs'
+import { proponer, registrar, firma, patron } from '../../lib/contabilidad/registro.mjs'
 import { revisionDiaria, textoPropuesta } from '../../lib/contabilidad/revision'
 import { guardarAprobacion } from '../../lib/contabilidad/historial'
 import { cierreMensual } from '../../lib/contabilidad/cierre'
+import { reglasGasto, guardarRegla } from '../../lib/contabilidad/reglas'
 
 // Actividades diarias 1, 2 y 3 de contabilidad: la revisión completa vive en lib/contabilidad/revision.js.
 // La leen y la accionan el Master y la administradora (puedeDirigirCaja); nadie más de la lista de caja.
@@ -37,13 +38,45 @@ export async function aprobarRegistro(cuentaId, lineaId, firmaVista) {
     if (!zoho) return { error: 'Cuenta sin conexión a Zoho' }
     const hoy = hoyPanama()
     const refresh = await zohoRefreshToken()
-    const [libros, cola] = await Promise.all([movimientosZoho(zoho, sumarDias(hoy, -DIAS - MARGEN), hoy, refresh), sinRegistrar(zoho, refresh)])
-    const linea = proponer([...libros, ...cola]).find((l) => l.id === String(lineaId))
+    // Las facturas se vuelven a leer ahora: si alguna ya se pagó, la propuesta deja de ser la que se vio.
+    const [libros, cola, facturas, reglas] = await Promise.all([movimientosZoho(zoho, sumarDias(hoy, -DIAS - MARGEN), hoy, refresh), sinRegistrar(zoho, refresh),
+      facturasPorPagar(zoho.orgId, refresh).catch(() => []), reglasGasto().catch(() => [])])
+    const linea = proponer([...libros, ...cola], facturas, reglas.filter((r) => r.empresa === cuenta.empresa)).find((l) => l.id === String(lineaId))
     if (!linea?.propuesta || firma(linea.propuesta) !== firmaVista) return { error: 'Este renglón cambió en Zoho desde que cargaste la pantalla. Vuelve a cargarla.' }
     await registrar(zoho, linea, refresh)
     // Zoho ya quedó escrito: si el historial falla, no se le dice a la persona que reintente.
     await guardarAprobacion({ usuarioId: u.id, cuentaId, linea, registro: textoPropuesta(linea.propuesta) })
       .catch((e) => console.error('[contabilidad] aprobado sin historial', JSON.stringify({ usuario: u.id, cuenta: cuentaId, renglon: String(lineaId) }), e?.message))
+    return { ok: true }
+  } catch (e) {
+    if (faltaPermiso(e)) return { error: 'Zoho no dio permiso para registrar. Entra a Conexión Zoho y vuelve a conectar.' }
+    return { error: e?.detalle ? `Zoho no lo aceptó: ${e.detalle}` : 'No se pudo registrar en Zoho. Revisa en Zoho si quedó hecho antes de reintentar.' }
+  }
+}
+
+// La administradora indica qué gasto es un renglón que KPI no supo proponer (o corrige la propuesta).
+// Se registra en Zoho en esa cuenta contable y, si lo pide, KPI lo recuerda para los renglones iguales.
+export async function indicarGasto(cuentaId, lineaId, cuentaGastoId, recordar) {
+  const u = await requireCurrentCaja().catch(() => null)
+  if (!puedeDirigirCaja(u)) return { error: 'No autorizado' }
+  if (!Number.isInteger(cuentaId) || !/^\d{1,30}$/.test(String(lineaId)) || !/^\d{1,30}$/.test(String(cuentaGastoId)) || typeof recordar !== 'boolean') return { error: 'Solicitud inválida' }
+  try {
+    const cuenta = (await listarCuentas()).find((c) => c.id === cuentaId)
+    const zoho = cuenta && cuentaZoho(cuenta)
+    if (!zoho) return { error: 'Cuenta sin conexión a Zoho' }
+    const refresh = await zohoRefreshToken()
+    // El renglón y la cuenta contable se leen de Zoho ahora: lo que manda el navegador no se usa tal cual.
+    const [cola, cuentas] = await Promise.all([sinRegistrar(zoho, refresh), cuentasDeGasto(zoho.orgId, refresh)])
+    const linea = proponer(cola).find((l) => l.id === String(lineaId))
+    const gasto = cuentas.find((c) => c.id === String(cuentaGastoId))
+    if (!linea || !gasto) return { error: 'Este renglón o esa cuenta ya no están así en Zoho. Vuelve a cargar la pantalla.' }
+    if (linea.monto >= 0) return { error: 'Solo una salida de dinero se puede registrar como gasto.' }
+    await registrar(zoho, { ...linea, propuesta: { accion: 'gasto_cuenta', cuentaId: gasto.id, cuenta: gasto.nombre } }, refresh)
+    // Zoho ya quedó escrito: si falla el historial o la regla, no se le dice a la persona que reintente.
+    const fallo = (que) => (e) => console.error(`[contabilidad] indicado sin ${que}`, JSON.stringify({ usuario: u.id, cuenta: cuentaId, renglon: String(lineaId) }), e?.message)
+    await guardarAprobacion({ usuarioId: u.id, cuentaId, linea, registro: `Registrado como gasto en «${gasto.nombre}», por indicación` }).catch(fallo('historial'))
+    const texto = patron(linea.detalle)
+    if (recordar && texto) await guardarRegla({ empresa: cuenta.empresa, patron: texto, cuentaId: gasto.id, cuenta: gasto.nombre, usuarioId: u.id }).catch(fallo('regla'))
     return { ok: true }
   } catch (e) {
     if (faltaPermiso(e)) return { error: 'Zoho no dio permiso para registrar. Entra a Conexión Zoho y vuelve a conectar.' }

@@ -115,13 +115,13 @@ test('movimientosZoho pagina con rango de fechas y sin filter_by', async () => {
 test('facturasPorPagar deja solo las que tienen saldo, de la más vieja a la más nueva', async () => {
   const pedidos = []
   const consultar = async (orgId, path, filtros) => { pedidos.push([path, filtros]); return { bills: [
-    { bill_id: 2, vendor_name: ' Naturgy ', bill_number: 'F-2', due_date: '2026-12-01', balance: 169.41, has_attachment: true },
+    { bill_id: 2, vendor_id: 77, vendor_name: ' Naturgy ', bill_number: 'F-2', due_date: '2026-12-01', balance: 169.41, has_attachment: true },
     { bill_id: 1, vendor_name: 'Indaluz', bill_number: 'F-1', due_date: '2025-06-14', balance: '1362.20' },
     { bill_id: 3, vendor_name: 'Pagada', bill_number: 'F-3', due_date: '2026-11-01', balance: 0 },
   ] } }
   assert.deepEqual(await facturasPorPagar('667522360', 't', consultar), [
-    { id: '1', proveedor: 'Indaluz', numero: 'F-1', vencimiento: '2025-06-14', saldo: 1362.2, adjunto: false },
-    { id: '2', proveedor: 'Naturgy', numero: 'F-2', vencimiento: '2026-12-01', saldo: 169.41, adjunto: true },
+    { id: '1', proveedorId: '', proveedor: 'Indaluz', numero: 'F-1', vencimiento: '2025-06-14', saldo: 1362.2, adjunto: false },
+    { id: '2', proveedorId: '77', proveedor: 'Naturgy', numero: 'F-2', vencimiento: '2026-12-01', saldo: 169.41, adjunto: true },
   ])
   assert.deepEqual(pedidos, [['bills', { filter_by: 'Status.Unpaid', per_page: '200' }]])
 })

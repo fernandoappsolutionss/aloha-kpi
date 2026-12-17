@@ -2,79 +2,121 @@
 import { useEffect, useState } from 'react'
 import Sidebar from '../../../components/Sidebar'
 import TableScroller from '../../../components/TableScroller'
-import { getContabilidadDiaria, aprobarRegistro } from '../../actions/contabilidad'
+import { getContabilidadDiaria, aprobarRegistro, indicarGasto } from '../../actions/contabilidad'
 import { usdExacto, fechaCorta } from '../../../components/caja/formato'
 
 const EMPRESAS = [{ id: 'altavia', nombre: 'Altavia' }, { id: 'ff', nombre: 'F&F' }]
 const AVISO = { marginTop: 12, background: 'var(--warn-bg)', border: '1px solid var(--warn-line)', color: 'var(--warn-text)' }
 
-// Renglones del extracto que Zoho tiene sin registrar. Aprobar escribe en Zoho ese renglón y nada más.
-function Cola({ cuenta }) {
-  const [estado, setEstado] = useState({}) // id del renglón → 'enviando' | 'hecho' | texto del error
-  if (!cuenta.cola?.length) return null
-  const aprobar = async (l) => {
-    setEstado((e) => ({ ...e, [l.id]: 'enviando' }))
-    const r = await aprobarRegistro(cuenta.id, l.id, l.firma)
-      .catch(() => ({ error: 'Se cortó la conexión. Revisa en Zoho si quedó hecho antes de reintentar.' }))
-    setEstado((e) => ({ ...e, [l.id]: r?.ok ? 'hecho' : r?.error || 'No se pudo registrar.' }))
+// Un renglón del banco por resolver. Dos caminos: aprobar lo que KPI propone, o decirle qué gasto es
+// (y KPI lo recuerda para los próximos iguales). Cada uno escribe en Zoho ese renglón y nada más.
+function Renglon({ cuentaId, l, cuentasGasto }) {
+  const esSalida = l.monto < 0
+  const [estado, setEstado] = useState('') // '' | 'enviando' | 'hecho' | texto del error
+  const [indicando, setIndicando] = useState(!l.firma && esSalida)
+  const [gasto, setGasto] = useState('')
+  const [recordar, setRecordar] = useState(true)
+  const enviar = async (accion) => {
+    setEstado('enviando')
+    const r = await accion().catch(() => ({ error: 'Se cortó la conexión. Revisa en Zoho si quedó hecho antes de reintentar.' }))
+    setEstado(r?.ok ? 'hecho' : r?.error || 'No se pudo registrar.')
   }
+  const enviando = estado === 'enviando'
+  return (
+    <tr>
+      <td style={{ whiteSpace: 'nowrap' }}>{fechaCorta(l.fecha)}</td>
+      <td style={{ overflowWrap: 'anywhere', maxWidth: 280 }}>{l.detalle}</td>
+      <td style={{ whiteSpace: 'nowrap' }}>{usdExacto(l.monto)}</td>
+      <td style={{ minWidth: 220 }}>{l.propuesta || 'KPI todavía no sabe qué es'}</td>
+      <td style={{ minWidth: 240 }}>
+        {estado === 'hecho' && <span role="status">✅ Registrado en Zoho</span>}
+        {estado !== 'hecho' && !indicando && l.firma && (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn--primary" disabled={enviando} onClick={() => enviar(() => aprobarRegistro(cuentaId, l.id, l.firma))}>
+              {enviando ? 'Registrando…' : 'Aprobar'}
+            </button>
+            {esSalida && cuentasGasto.length > 0 && <button type="button" className="btn" disabled={enviando} onClick={() => setIndicando(true)}>Es otra cosa</button>}
+          </div>
+        )}
+        {estado !== 'hecho' && indicando && (cuentasGasto.length === 0
+          ? <span>No se pudo leer el catálogo de cuentas de Zoho. Vuelve a cargar la pantalla.</span>
+          : (
+            <div style={{ display: 'grid', gap: 8 }}>
+              <label style={{ display: 'grid', gap: 4 }}>
+                <span className="label">¿Qué gasto es?</span>
+                <select className="select" value={gasto} disabled={enviando} onChange={(ev) => setGasto(ev.target.value)}>
+                  <option value="">Elige la cuenta…</option>
+                  {cuentasGasto.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+                </select>
+              </label>
+              <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <input type="checkbox" checked={recordar} disabled={enviando} onChange={(ev) => setRecordar(ev.target.checked)} />
+                <span>Recordarlo para los próximos iguales</span>
+              </label>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className="btn btn--primary" disabled={enviando || !gasto} onClick={() => enviar(() => indicarGasto(cuentaId, l.id, gasto, recordar))}>
+                  {enviando ? 'Registrando…' : 'Registrar en Zoho'}
+                </button>
+                {l.firma && <button type="button" className="btn" disabled={enviando} onClick={() => setIndicando(false)}>Volver a la propuesta</button>}
+              </div>
+            </div>
+          ))}
+        {estado !== 'hecho' && !l.firma && !esSalida && <span>Falta el cobro en Zoho: lo registra el centro</span>}
+        {estado && estado !== 'hecho' && !enviando && <p role="alert" className="alert alert--error" style={{ marginTop: 8 }}>{estado}</p>}
+      </td>
+    </tr>
+  )
+}
+
+// Lo que Zoho tiene del banco sin registrar: primero lo que solo espera un clic, después lo que
+// espera una indicación y al final lo que depende de otra persona.
+function Cola({ cuenta, cuentasGasto }) {
+  if (!cuenta.cola?.length) return <p role="status" style={{ marginTop: 12 }}>✅ No hay nada por registrar en esta cuenta.</p>
+  const orden = (l) => (l.firma ? 0 : l.monto < 0 ? 1 : 2)
+  const lista = [...cuenta.cola].sort((a, b) => orden(a) - orden(b) || b.fecha.localeCompare(a.fecha))
+  const cuantos = (n) => lista.filter((l) => orden(l) === n).length
   const titulo = `cola-${cuenta.id}`
   return (
     <>
-      <h3 id={titulo} style={{ fontSize: 14, margin: '20px 0 0' }}>Por registrar en Zoho</h3>
+      <h3 id={titulo} style={{ fontSize: 14, margin: '16px 0 0' }}>Por resolver</h3>
       <p className="h-sub" style={{ margin: '6px 0 0' }}>
-        {cuenta.cola.length} renglones del extracto sin registrar, {cuenta.cola.filter((l) => l.firma).length} con propuesta. Nada se escribe en Zoho hasta que apruebes cada uno.
+        {cuantos(0)} listos para aprobar · {cuantos(1)} esperan que digas qué gasto son · {cuantos(2)} entradas esperan que el centro registre el cobro.
       </p>
-      <TableScroller label={`Por registrar en Zoho, ${cuenta.nombre}`}>
+      <TableScroller label={`Por resolver, ${cuenta.nombre}`}>
         <table className="table" style={{ marginTop: 12 }} aria-labelledby={titulo}>
-          <thead><tr><th>Fecha</th><th>Detalle</th><th>Monto</th><th>Propuesta</th><th>Acción</th></tr></thead>
-          <tbody>
-            {cuenta.cola.map((l) => {
-              const e = estado[l.id]
-              return (
-                <tr key={l.id}>
-                  <td style={{ whiteSpace: 'nowrap' }}>{fechaCorta(l.fecha)}</td>
-                  <td style={{ overflowWrap: 'anywhere', maxWidth: 280 }}>{l.detalle}</td>
-                  <td style={{ whiteSpace: 'nowrap' }}>{usdExacto(l.monto)}</td>
-                  <td style={{ minWidth: 220 }}>{l.propuesta || 'Sin propuesta todavía: se resuelve en Zoho'}</td>
-                  <td style={{ minWidth: 130 }}>
-                    {e === 'hecho' && <span role="status">✅ Registrado en Zoho</span>}
-                    {e !== 'hecho' && l.firma && (
-                      <button type="button" className="btn btn--primary" disabled={e === 'enviando'} onClick={() => aprobar(l)}>
-                        {e === 'enviando' ? 'Registrando…' : 'Aprobar'}
-                      </button>
-                    )}
-                    {e && e !== 'hecho' && e !== 'enviando' && <p role="alert" className="alert alert--error" style={{ marginTop: 8 }}>{e}</p>}
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
+          <thead><tr><th>Fecha</th><th>Detalle del banco</th><th>Monto</th><th>Qué propone KPI</th><th>Tu decisión</th></tr></thead>
+          <tbody>{lista.map((l) => <Renglon key={l.id} cuentaId={cuenta.id} l={l} cuentasGasto={cuentasGasto} />)}</tbody>
         </table>
       </TableScroller>
     </>
   )
 }
 
-function Cuenta({ c }) {
+function Cuenta({ c, cuentasGasto }) {
   return (
     <section className="card" style={{ padding: 20, marginBottom: 16 }} aria-label={c.nombre}>
       <h2 style={{ fontSize: 16, margin: 0 }}>{c.nombre}</h2>
       {c.error && <p role="alert" className="alert alert--error" style={{ marginTop: 12 }}>{c.error}</p>}
       {!c.error && <>
         <p className="h-sub" style={{ margin: '6px 0 0' }}>
-          {c.hasta ? `Extracto cargado hasta el ${fechaCorta(c.hasta)}` : 'Sin extracto cargado'} · {c.calzados} movimientos calzan con Zoho
-          {c.enTransito > 0 && ` · ${c.enTransito} registros recientes de Zoho aún sin extracto que los cubra`}
+          {c.hasta ? `Extracto en KPI hasta el ${fechaCorta(c.hasta)}` : 'Sin extracto en KPI'}{c.zohoHasta && ` · en Zoho hasta el ${fechaCorta(c.zohoHasta)}`} · {c.calzados} movimientos ya cuadran
         </p>
         {(c.atraso === null || c.atraso > 2) && (
           <p role="alert" className="alert" style={AVISO}>
             ⚠️ {c.atraso === null ? 'Esta cuenta no tiene extracto.' : `El extracto tiene ${c.atraso} días de atraso.`} Sube el más reciente en Curva 13 · Caja para revisar hasta ayer.
           </p>
         )}
-        {c.pendientes.length === 0
-          ? <p role="status" style={{ marginTop: 12 }}>✅ Todo lo del extracto de Caja está en Zoho y todo lo de Zoho está en el extracto.</p>
-          : (
-            <TableScroller label={`Pendientes de ${c.nombre}`}>
+        {c.esperanZoho > 0 && (
+          <p role="status" className="alert" style={AVISO}>
+            📥 {c.esperanZoho} movimientos del banco posteriores al {fechaCorta(c.zohoHasta)} todavía no están en Zoho. Aparecerán aquí para resolver cuando ese extracto también se suba a Zoho.
+          </p>
+        )}
+        <Cola cuenta={c} cuentasGasto={cuentasGasto} />
+        {c.pendientes.length > 0 && (
+          <details style={{ marginTop: 16 }}>
+            <summary style={{ cursor: 'pointer', minHeight: 44, paddingBlock: 10, fontWeight: 600 }}>Ver {c.pendientes.length} diferencias entre el extracto y Zoho</summary>
+            <p className="h-sub" style={{ margin: '6px 0 0' }}>Movimientos que están en un lado y no en el otro. Sirve para revisar; aquí no se registra nada.</p>
+            <TableScroller label={`Diferencias de ${c.nombre}`}>
               <table className="table" style={{ marginTop: 12 }}>
                 <thead><tr><th>Fecha</th><th>Dónde está</th><th>Detalle</th><th>Monto</th><th>Qué pasa</th></tr></thead>
                 <tbody>
@@ -90,80 +132,9 @@ function Cuenta({ c }) {
                 </tbody>
               </table>
             </TableScroller>
-          )}
-        <Cola cuenta={c} />
+          </details>
+        )}
       </>}
-    </section>
-  )
-}
-
-function Facturas({ f }) {
-  const sinAdjunto = f?.lista?.filter((b) => !b.adjunto).length || 0
-  return (
-    <section className="card" style={{ padding: 20, marginBottom: 16 }} aria-labelledby="contabilidad-facturas">
-      <h2 id="contabilidad-facturas" style={{ fontSize: 16, margin: 0 }}>Facturas de proveedor por pagar en Zoho</h2>
-      {f?.error && <p role="alert" className="alert alert--error" style={{ marginTop: 12 }}>{f.error}</p>}
-      {f?.lista && (f.lista.length === 0
-        ? <p role="status" style={{ marginTop: 12 }}>✅ No hay facturas de proveedor por pagar.</p>
-        : <>
-          <p className="h-sub" style={{ margin: '6px 0 0' }}>
-            {f.lista.length} facturas por {usdExacto(f.total)}; ya vencido: {usdExacto(f.vencido)}. Si alguna ya se pagó, falta registrar el pago en Zoho.
-          </p>
-          {sinAdjunto > 0 && <p role="alert" className="alert" style={AVISO}>⚠️ {sinAdjunto} facturas no tienen el comprobante adjunto en Zoho.</p>}
-          <TableScroller label="Facturas de proveedor por pagar">
-            <table className="table" style={{ marginTop: 12 }}>
-              <thead><tr><th>Vence</th><th>Proveedor</th><th>Factura</th><th>Saldo</th><th>Estado</th></tr></thead>
-              <tbody>
-                {f.lista.map((b) => (
-                  <tr key={b.id}>
-                    <td style={{ whiteSpace: 'nowrap' }}>{fechaCorta(b.vencimiento)}</td>
-                    <td style={{ minWidth: 160 }}>{b.proveedor}</td>
-                    <td style={{ overflowWrap: 'anywhere' }}>{b.numero}</td>
-                    <td style={{ whiteSpace: 'nowrap' }}>{usdExacto(b.saldo)}</td>
-                    <td style={{ minWidth: 150 }}>{b.vencida ? 'Vencida' : 'Por vencer'}{!b.adjunto && ' · sin comprobante'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </TableScroller>
-        </>)}
-    </section>
-  )
-}
-
-// Efectivo cobrado en los centros que todavía no llega al banco, según Zoho.
-function Efectivo({ e }) {
-  return (
-    <section className="card" style={{ padding: 20, marginBottom: 16 }} aria-labelledby="contabilidad-efectivo">
-      <h2 id="contabilidad-efectivo" style={{ fontSize: 16, margin: 0 }}>Efectivo sin depositar</h2>
-      {e?.error && <p role="alert" className="alert alert--error" style={{ marginTop: 12 }}>{e.error}</p>}
-      {e?.negativas?.map((c) => (
-        <p key={c.nombre} role="alert" className="alert" style={AVISO}>
-          ⚠️ {c.nombre} está en {usdExacto(c.saldo)}: una caja no puede quedar en negativo; hay gastos registrados sin su reposición.
-        </p>
-      ))}
-      {e?.fondos && (e.fondos.length === 0
-        ? <p role="status" style={{ marginTop: 12 }}>✅ No hay efectivo pendiente de depositar.</p>
-        : (
-          <TableScroller label="Efectivo sin depositar por centro">
-            <table className="table" style={{ marginTop: 12 }}>
-              <thead><tr><th>Cuenta</th><th>Sin depositar</th><th>Último depósito al banco</th><th>Cobrado desde entonces</th><th>De antes</th></tr></thead>
-              <tbody>
-                {e.fondos.map((f) => (
-                  <tr key={f.id}>
-                    <td style={{ minWidth: 160 }}>{f.nombre}</td>
-                    <td style={{ whiteSpace: 'nowrap' }}>{usdExacto(f.saldo)}</td>
-                    <td style={{ minWidth: 150 }}>{f.deposito ? `${fechaCorta(f.deposito.fecha)} · ${usdExacto(f.deposito.monto)}` : 'Ninguno en 60 días'}</td>
-                    <td style={{ minWidth: 190 }}>
-                      {f.cobros === 0 ? 'Nada' : `${usdExacto(f.cobrado)} en ${f.cobros} cobros; el más viejo, hace ${f.dias} días`}
-                    </td>
-                    <td style={{ minWidth: 150 }}>{f.anterior > 0 ? `${usdExacto(f.anterior)} siguen sin depositar` : '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </TableScroller>
-        ))}
     </section>
   )
 }
@@ -268,7 +239,7 @@ export default function ContabilidadPage() {
           <div>
             <div className="label" style={{ marginBottom: 10 }}>Finanzas · Altavia y F&amp;F</div>
             <h1 className="h-title">Contabilidad diaria</h1>
-            <p className="h-sub">Pagos de clientes y de proveedores contra el banco, efectivo, facturas por pagar y vencimientos legales. Solo aparece lo que falta.</p>
+            <p className="h-sub">Cada movimiento del banco, listo para aprobar o para que digas qué es. Más abajo: efectivo, facturas por pagar y vencimientos legales.</p>
           </div>
         </div>
         {error && <p role="alert" className="alert alert--error">{error}</p>}
@@ -282,8 +253,13 @@ export default function ContabilidadPage() {
               </button>
             ))}
           </div>
-          <p className="h-sub" style={{ marginTop: 0 }}>Revisión desde el {fechaCorta(datos.desde)}. KPI propone; en Zoho solo se registra lo que se apruebe aquí.</p>
-          {cuentas.map((c) => <Cuenta key={c.id} c={c} />)}
+          <ol className="h-sub" style={{ marginTop: 0, paddingLeft: 20 }}>
+            <li>Sube el extracto del día en Curva 13 · Caja.</li>
+            <li>Aprueba lo que KPI ya propone.</li>
+            <li>Donde KPI no sabe, dile qué gasto es: lo recordará para la próxima vez.</li>
+          </ol>
+          <p className="h-sub">Revisión desde el {fechaCorta(datos.desde)}. En Zoho solo se registra lo que decidas aquí.</p>
+          {cuentas.map((c) => <Cuenta key={c.id} c={c} cuentasGasto={datos.cuentasGasto[empresa] || []} />)}
           <Efectivo e={datos.efectivo[empresa]} />
           <Facturas f={datos.facturas[empresa]} />
           <Aprobados lista={datos.aprobados.filter((a) => a.empresa === empresa)} />

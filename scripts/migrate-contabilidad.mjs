@@ -2,14 +2,17 @@ import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { cargarEnv, conCliente } from './migrate-caja.mjs'
 
+// Las dos crean su tabla solo si no existe: se pueden volver a correr.
+export const MIGRACIONES = ['2026-12-16-contabilidad-aprobaciones.sql', '2026-12-16-contabilidad-reglas.sql']
+
 export async function runMigration(client, { apply = false, log = console.log } = {}) {
-  const { rows: [r] } = await client.query("SELECT to_regclass('public.contabilidad_aprobaciones') IS NOT NULL AS instalada")
+  const { rows: [r] } = await client.query("SELECT to_regclass('public.contabilidad_aprobaciones') IS NOT NULL AS aprobaciones, to_regclass('public.contabilidad_reglas') IS NOT NULL AS reglas")
   log(JSON.stringify({ modo: apply ? 'aplicar' : 'solo-lectura', ...r }))
   if (!apply) return { applied: false }
   try {
-    // El archivo trae BEGIN/COMMIT. No dividir por punto y coma.
-    await client.query(readFileSync(new URL('../db/migrations/2026-12-16-contabilidad-aprobaciones.sql', import.meta.url), 'utf8'))
-    log('Tabla contabilidad_aprobaciones lista.')
+    // Cada archivo trae BEGIN/COMMIT. No dividir por punto y coma.
+    for (const archivo of MIGRACIONES) await client.query(readFileSync(new URL(`../db/migrations/${archivo}`, import.meta.url), 'utf8'))
+    log('Tablas contabilidad_aprobaciones y contabilidad_reglas listas.')
     return { applied: true }
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {})
