@@ -349,3 +349,21 @@ test('aprobarRegistro aprueba lo aprendido solo si la regla sigue siendo la mism
   assert.equal((await con(regla('ff', '901'))(3, salida.transaction_id, 'cuenta:901')).ok, true)
   assert.deepEqual(escritos, ['cuenta:901'])
 })
+
+test('una sugerencia de la IA se muestra como tal y, al aprobarla, pasa a ser regla de la persona', async () => {
+  const salida = renglon('2026-12-16', -169.41, 'BANCA EN LINEA TRANSFERENCIA A x1 NATURGY 8841')
+  const deIA = [{ empresa: 'ff', patron: patron(salida.description), cuentaId: '901', cuenta: 'Electricidad', origen: 'ia' }]
+  const [l] = proponer([salida], [], deIA)
+  assert.deepEqual({ ...l.propuesta }, { accion: 'gasto_cuenta', cuentaId: '901', cuenta: 'Electricidad', origen: 'ia' })
+  assert.equal(firma(l.propuesta), 'cuenta:901')
+  assert.equal(proponer([salida], [], [{ ...deIA[0], origen: 'persona' }])[0].propuesta.origen, undefined)
+
+  const guardadas = []
+  const aprobar = (reglas, extra = {}) => accion({ movimientosZoho: async () => [], sinRegistrar: async () => [salida], reglasGasto: async () => reglas, registrar: async () => {},
+    guardarRegla: async (r) => { guardadas.push(r) }, requireCurrentCaja: async () => ({ id: 2, rol: 'coordinador', email: 'admin@alohapanama.com' }), ...extra })
+  assert.equal((await aprobar(deIA)(3, salida.transaction_id, 'cuenta:901')).ok, true)
+  assert.deepEqual(JSON.parse(JSON.stringify(guardadas)), [{ empresa: 'ff', patron: patron(salida.description), cuentaId: '901', cuenta: 'Electricidad', usuarioId: 2 }])
+  assert.equal((await aprobar([{ ...deIA[0], origen: 'persona' }])(3, salida.transaction_id, 'cuenta:901')).ok, true)
+  assert.equal(guardadas.length, 1, 'lo que ya es regla de la persona no se vuelve a guardar')
+  assert.equal((await aprobar(deIA, { guardarRegla: async () => { throw new Error('bd') } })(3, salida.transaction_id, 'cuenta:901')).ok, true, 'Zoho ya quedó escrito')
+})

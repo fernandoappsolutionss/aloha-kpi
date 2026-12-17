@@ -47,6 +47,9 @@ export async function aprobarRegistro(cuentaId, lineaId, firmaVista) {
     // Zoho ya quedó escrito: si el historial falla, no se le dice a la persona que reintente.
     await guardarAprobacion({ usuarioId: u.id, cuentaId, linea, registro: textoPropuesta(linea.propuesta) })
       .catch((e) => console.error('[contabilidad] aprobado sin historial', JSON.stringify({ usuario: u.id, cuenta: cuentaId, renglon: String(lineaId) }), e?.message))
+    // Una sugerencia de la IA que la persona aprueba pasa a ser regla suya: la próxima ya no sale como sugerencia.
+    if (linea.propuesta.origen === 'ia') await guardarRegla({ empresa: cuenta.empresa, patron: patron(linea.detalle), cuentaId: linea.propuesta.cuentaId, cuenta: linea.propuesta.cuenta, usuarioId: u.id })
+      .catch((e) => console.error('[contabilidad] sugerencia aprobada sin regla', e?.message))
     return { ok: true }
   } catch (e) {
     if (faltaPermiso(e)) return { error: 'Zoho no dio permiso para registrar. Entra a Conexión Zoho y vuelve a conectar.' }
