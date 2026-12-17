@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { proponer, registrar, firma, pista } from '../lib/contabilidad/registro.mjs'
-import { sinRegistrar, CUENTAS_ZOHO, DIAS, MARGEN, cuentaZoho, faltaPermiso } from '../lib/contabilidad/zoho.mjs'
+import { proponer, registrar, firma, pista, patron } from '../lib/contabilidad/registro.mjs'
+import { sinRegistrar, CUENTAS_ZOHO, DIAS, MARGEN, cuentaZoho, faltaPermiso, cuentasDeGasto, extractoZohoHasta } from '../lib/contabilidad/zoho.mjs'
 import * as semanas from '../lib/caja/semanas.mjs'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
@@ -56,11 +56,57 @@ test('propone el gasto solo si las veces anteriores fueron todas a la misma cuen
   assert.equal(por(5.2), null, 'una entrada de dinero no es un gasto')
 })
 
+const FACTURAS = [
+  { id: 'B1', proveedorId: 'V1', proveedor: 'MOVEMEDIA, S.A.', numero: 'F-9', vencimiento: '2026-12-01', saldo: 355 },
+  { id: 'B2', proveedorId: 'V1', proveedor: 'MOVEMEDIA, S.A.', numero: 'F-10', vencimiento: '2026-12-05', saldo: 440.36 },
+  { id: 'B3', proveedorId: 'V2', proveedor: 'Servicios de Higiene Panamá', numero: 'H-1', vencimiento: '2026-12-05', saldo: 87 },
+  { id: 'B4', proveedorId: 'V3', proveedor: 'Movemedia Internacional', numero: 'X-1', vencimiento: '2026-12-06', saldo: 990 },
+]
+
+test('propone registrar el pago a proveedor contra sus facturas solo si el banco lo nombra y la suma es exacta', () => {
+  const por = (monto, detalle, facturas = FACTURAS) => proponer([renglon('2026-12-14', monto, detalle)], facturas)[0].propuesta
+  const una = por(-355, 'BANCA EN LINEA TRANSFERENCIA A x1 MOVEMEDIA, S.A.')
+  assert.deepEqual([una.accion, una.proveedorId, una.facturas], ['pago_proveedor', 'V1', [{ id: 'B1', numero: 'F-9', saldo: 355 }]])
+  assert.equal(firma(una), 'pago:B1')
+  const dos = por(-795.36, 'BANCA EN LINEA TRANSFERENCIA A x1 MOVEMEDIA, S.A.')
+  assert.equal(firma(dos), 'pago:B1,B2', 'un pago que cubre dos facturas del mismo proveedor')
+  assert.equal(por(-300, 'BANCA EN LINEA TRANSFERENCIA A x1 MOVEMEDIA, S.A.'), null, 'pago parcial: no se propone')
+  assert.equal(por(-355, 'BANCA EN LINEA TRANSFERENCIA A x1 COCHEZ'), null, 'mismo monto pero el banco nombra a otro')
+  assert.equal(por(-87, 'BANCA EN LINEA TRANSFERENCIA A x1 SERVATEC, S.A. SERVICIOS PANAMA'), null, 'una palabra genérica no identifica al proveedor')
+  assert.equal(firma(por(-87, 'BANCA EN LINEA TRANSFERENCIA A x1 SERVICIOS DE HIGIENE')), 'pago:B3')
+  assert.equal(por(355, 'BANCA EN LINEA TRANSFERENCIA DE MOVEMEDIA'), null, 'una entrada de dinero no paga una factura')
+  const ambiguo = [...FACTURAS, { id: 'B5', proveedorId: 'V3', proveedor: 'Movemedia Internacional', numero: 'X-2', vencimiento: '2026-12-07', saldo: 355 }]
+  assert.equal(por(-355, 'BANCA EN LINEA TRANSFERENCIA A x1 MOVEMEDIA, S.A.', ambiguo), null, 'dos proveedores calzan: decide una persona')
+  assert.equal(por(-355, 'BANCA EN LINEA TRANSFERENCIA A x1 MOVEMEDIA, S.A.', []), null)
+})
+
+test('una factura no se ofrece a dos renglones, y lo que ya está en libros se calza antes que pagar de nuevo', () => {
+  const [nuevo, viejo] = proponer([renglon('2026-12-15', -355, 'TRANSFERENCIA A x1 MOVEMEDIA'), renglon('2026-12-10', -355, 'TRANSFERENCIA A x1 MOVEMEDIA')], FACTURAS)
+  assert.deepEqual([viejo.fecha, firma(viejo.propuesta), nuevo.fecha, nuevo.propuesta], ['2026-12-10', 'pago:B1', '2026-12-15', null])
+  const pago = z('2026-12-14', -355, 'vendor_payment', 'manually_added', { payee: 'MOVEMEDIA, S.A.' })
+  const [l] = proponer([pago, renglon('2026-12-14', -355, 'TRANSFERENCIA A x1 MOVEMEDIA')], FACTURAS)
+  assert.equal(l.propuesta.accion, 'calzar')
+})
+
+test('registrar un pago a proveedor aplica el saldo completo de cada factura y nada más', async () => {
+  const [linea] = proponer([renglon('2026-12-14', -795.36, 'BANCA EN LINEA TRANSFERENCIA A x1 MOVEMEDIA, S.A.', { reference_number: '8841' })], FACTURAS)
+  const llamadas = []
+  await registrar(CUENTA, linea, 'tok', async (...a) => { llamadas.push(a); return { code: 0 } })
+  assert.equal(llamadas.length, 1, 'una sola escritura')
+  const [org, path, filtros, , cuerpo] = llamadas[0]
+  assert.deepEqual([org, path, filtros], [CUENTA.orgId, `banktransactions/uncategorized/${linea.id}/categorize/vendorpayments`, {}])
+  assert.deepEqual(cuerpo, {
+    vendor_id: 'V1', bills: [{ bill_id: 'B1', amount_applied: 355 }, { bill_id: 'B2', amount_applied: 440.36 }],
+    paid_through_account_id: 'BANCO1', date: '2026-12-14', amount: 795.36,
+    description: 'BANCA EN LINEA TRANSFERENCIA A x1 MOVEMEDIA, S.A.', reference_number: '8841',
+  })
+})
+
 test('pista explica qué falta en Zoho y solo nombra una factura si el banco nombra al proveedor', () => {
   const facturas = [{ numero: 'F-9', proveedor: 'MOVEMEDIA, S.A.', saldo: 400 }, { numero: 'F-3', proveedor: 'Cochez', saldo: 330 }]
   const l = (monto, detalle) => ({ monto, detalle })
-  assert.match(pista(l(-400, 'BANCA EN LINEA TRANSFERENCIA A x1 MOVEMEDIA, S.A'), facturas), /factura F-9 de MOVEMEDIA/)
-  assert.match(pista(l(-330, 'BANCA EN LINEA TRANSFERENCIA A x1 MOVEMEDIA, S.A'), facturas), /No hay pago ni factura/)
+  assert.match(pista(l(-330, 'BANCA EN LINEA TRANSFERENCIA A x1 MOVEMEDIA, S.A'), facturas), /MOVEMEDIA, S\.A\. tiene 1 facturas por pagar.*falta cargar la factura de este pago/)
+  assert.match(pista(l(-330, 'BANCA EN LINEA TRANSFERENCIA A x1 OTRO'), facturas), /No hay pago ni factura/)
   assert.match(pista(l(-12, 'ALGO')), /No hay pago ni factura/)
   assert.match(pista(l(97.5, 'BANCA MOVIL TRANSFERENCIA DE ESILDA')), /No hay un pago de cliente/)
   assert.match(pista(l(818, 'DEPOSITO YAPPY - alohapanama (8 TRANSACCIONES)')), /no suman este depósito/)
@@ -142,15 +188,48 @@ test('sinRegistrar pide la cola completa de la cuenta, sin fechas', async () => 
   assert.deepEqual(llamadas, [{ account_id: 'BANCO1', filter_by: 'Status.Uncategorized', per_page: '200', page: '1' }])
 })
 
+test('lo que la administradora indicó se propone solo la próxima vez, y gana a la costumbre', () => {
+  const reglas = [{ patron: patron('BANCA EN LINEA TRANSFERENCIA A x1 NATURGY 8841'), cuentaId: 'CTA-LUZ', cuenta: 'Electricidad' }]
+  const por = (monto, detalle, r = reglas) => proponer([renglon('2026-12-16', monto, detalle)], [], r)[0].propuesta
+  const p = por(-169.41, 'BANCA EN LINEA TRANSFERENCIA A x1 NATURGY 9902')
+  assert.deepEqual([p.accion, p.cuentaId, p.cuenta, firma(p)], ['gasto_cuenta', 'CTA-LUZ', 'Electricidad', 'cuenta:CTA-LUZ'], 'mismo texto con otros números')
+  assert.equal(por(-169.41, 'BANCA EN LINEA TRANSFERENCIA A x1 COCHEZ 9902'), null)
+  assert.equal(por(169.41, 'BANCA EN LINEA TRANSFERENCIA A x1 NATURGY 9902'), null, 'una entrada no es un gasto')
+  assert.equal(por(-169.41, 'BANCA EN LINEA TRANSFERENCIA A x1 NATURGY 9902', []), null)
+  assert.equal(firma(proponer([renglon('2026-12-16', -355, 'BANCA EN LINEA TRANSFERENCIA A x1 MOVEMEDIA, S.A.')], FACTURAS,
+    [{ patron: patron('BANCA EN LINEA TRANSFERENCIA A x1 MOVEMEDIA, S.A.'), cuentaId: 'X', cuenta: 'X' }])[0].propuesta), 'pago:B1', 'con la factura cargada se paga la factura')
+})
+
+test('registrar un gasto indicado usa la cuenta contable elegida y paga desde el banco, en una sola escritura', async () => {
+  const [linea] = proponer([renglon('2026-12-16', -169.41, 'TRANSFERENCIA A x1 NATURGY', { reference_number: '77' })])
+  const destino = `banktransactions/uncategorized/${linea.id}/categorize/expenses`
+  const { llamadas, consultar } = zohoFalso({ [`POST ${destino}`]: { code: 0 } })
+  await registrar(CUENTA, { ...linea, propuesta: { accion: 'gasto_cuenta', cuentaId: 'CTA-LUZ', cuenta: 'Electricidad' } }, 'tok', consultar)
+  assert.equal(llamadas.length, 1)
+  assert.deepEqual(llamadas[0].cuerpo, { account_id: 'CTA-LUZ', paid_through_account_id: 'BANCO1', date: '2026-12-16', amount: 169.41, description: 'TRANSFERENCIA A x1 NATURGY', reference_number: '77' })
+})
+
+test('cuentasDeGasto trae las cuentas activas en orden y extractoZohoHasta el último día cargado', async () => {
+  const pedidos = []
+  const consultar = async (orgId, path, filtros) => { pedidos.push([path, filtros]); return path === 'chartofaccounts'
+    ? { chartofaccounts: [{ account_id: 2, account_name: ' Útiles ' }, { account_id: 1, account_name: 'Alquiler' }, { account_id: 3, account_name: 'Vieja', is_active: false }] }
+    : { statement: { to_date: '2026-12-11' } } }
+  assert.deepEqual(await cuentasDeGasto('667522360', 't', consultar), [{ id: '1', nombre: 'Alquiler' }, { id: '2', nombre: 'Útiles' }])
+  assert.equal(await extractoZohoHasta(CUENTA, 't', consultar), '2026-12-11')
+  assert.deepEqual(pedidos, [['chartofaccounts', { filter_by: 'AccountType.Expense', per_page: '200', page: '1' }], ['bankaccounts/BANCO1/statement/lastimported', {}]])
+  assert.equal(await extractoZohoHasta(CUENTA, 't', async () => { throw new Error('x') }), null, 'si Zoho no lo dice, no se oculta nada')
+  await assert.rejects(cuentasDeGasto('667522360', 't', async () => ({})), /faltan cuentas contables/)
+})
+
 // Corre la Server Action real sustituyendo solo sus fronteras de E/S (mismo arnés que caja-actions).
 function accion(dependencias, nombre = 'aprobarRegistro') {
   const fuente = readFileSync(new URL('../app/actions/contabilidad.js', import.meta.url), 'utf8')
     .replace(/^'use server'$/m, '').replace(/^import[\s\S]*?from .*$/gm, '').replace(/export /g, '')
-  return vm.runInNewContext(`${fuente}\n;({ aprobarRegistro, getContabilidadDiaria, getCierreMensual })`, {
-    ...semanas, DIAS, MARGEN, cuentaZoho, faltaPermiso, proponer, firma,
+  return vm.runInNewContext(`${fuente}\n;({ aprobarRegistro, getContabilidadDiaria, getCierreMensual, indicarGasto })`, {
+    ...semanas, DIAS, MARGEN, cuentaZoho, faltaPermiso, proponer, firma, patron, reglasGasto: async () => [], guardarRegla: async () => {},
     zohoRefreshToken: async () => 'tok', zohoToken: async () => 'acc',
     listarCuentas: async () => [{ id: 3, empresa: 'ff', nombre: 'F&F BG', numero: '03-01-01-009550' }],
-    puedeDirigirCaja, console: { error() {} }, textoPropuesta: (p) => `texto:${p.accion}`, guardarAprobacion: async () => {},
+    puedeDirigirCaja, facturasPorPagar: async () => [], console: { error() {} }, textoPropuesta: (p) => `texto:${p.accion}`, guardarAprobacion: async () => {},
     ...dependencias,
   })[nombre]
 }
@@ -203,10 +282,70 @@ test('aprobarRegistro solo escribe lo que se propone ahora, y solo para la admin
   const sinHistorial = accion({ ...zoho, guardarAprobacion: async () => { throw new Error('tabla caída') }, requireCurrentCaja: async () => ({ id: 2, rol: 'coordinador', email: 'admin@alohapanama.com' }) })
   assert.equal((await sinHistorial(3, fila.transaction_id, vista)).ok, true)
 
+  // Pago a proveedor: las facturas se leen de nuevo al aprobar; si ya no están por pagar, no se escribe.
+  const suelto = renglon('2026-12-14', -355, 'BANCA EN LINEA TRANSFERENCIA A x1 MOVEMEDIA, S.A.')
+  const pagos = []
+  const conFactura = (facturas) => accion({ movimientosZoho: async () => [], sinRegistrar: async () => [suelto], facturasPorPagar: async (org) => { assert.equal(org, CUENTAS_ZOHO[9550].orgId); return facturas },
+    registrar: async (_c, linea) => { pagos.push(firma(linea.propuesta)) }, requireCurrentCaja: async () => ({ id: 2, rol: 'coordinador', email: 'admin@alohapanama.com' }) })
+  assert.match((await conFactura([])(3, suelto.transaction_id, 'pago:B1')).error, /cambió en Zoho/, 'la factura ya se pagó')
+  assert.match((await conFactura(async () => { throw new Error('x') })(3, suelto.transaction_id, 'pago:B1')).error, /cambió en Zoho|No se pudo/)
+  assert.equal(pagos.length, 0)
+  assert.equal((await conFactura(FACTURAS)(3, suelto.transaction_id, 'pago:B1')).ok, true)
+  assert.deepEqual(pagos, ['pago:B1'])
+
   const rechazo = accion({ ...zoho, requireCurrentCaja: async () => ({ id: 1, rol: 'admin_master', email: 'fperez@teamsolutionss.com' }),
     registrar: async () => { throw Object.assign(new Error('Zoho org 1: consulta incompleta (HTTP 400, código 1002)'), { detalle: 'Transaction does not exist.' }) } })
   assert.equal((await rechazo(3, fila.transaction_id, vista)).error, 'Zoho no lo aceptó: Transaction does not exist.')
   const sinPermiso = accion({ ...zoho, requireCurrentCaja: async () => ({ id: 1, rol: 'admin_master', email: 'fperez@teamsolutionss.com' }),
     registrar: async () => { throw new Error('Zoho org 1: consulta incompleta (HTTP 401, código 57)') } })
   assert.match((await sinPermiso(3, fila.transaction_id, vista)).error, /vuelve a conectar/)
+})
+
+test('indicarGasto registra el renglón en la cuenta elegida, lo recuerda si se pide y solo para la administradora o el Master', async () => {
+  const salida = renglon('2026-12-16', -169.41, 'BANCA EN LINEA TRANSFERENCIA A x1 NATURGY 8841')
+  const entrada = renglon('2026-12-16', 97.5, 'BANCA MOVIL TRANSFERENCIA DE ESILDA')
+  const hechos = { registros: [], reglas: [], historial: [] }
+  const como = (u, extra = {}) => accion({
+    requireCurrentCaja: async () => { if (!u) throw new Error('no'); return u },
+    sinRegistrar: async () => [salida, entrada], cuentasDeGasto: async (org) => { assert.equal(org, CUENTAS_ZOHO[9550].orgId); return [{ id: '901', nombre: 'Electricidad' }] },
+    registrar: async (cuenta, linea) => { hechos.registros.push([cuenta.accountId, linea.id, linea.propuesta]) },
+    guardarRegla: async (r) => { hechos.reglas.push(r) }, guardarAprobacion: async (a) => { hechos.historial.push(a.registro) }, ...extra,
+  }, 'indicarGasto')
+  const carmen = { id: 2, rol: 'coordinador', email: 'admin@alohapanama.com' }
+  for (const u of [null, { id: 5, rol: 'coordinador', email: 'vcampos@alohapanama.com' }, { id: 6, rol: 'admin_master', email: 'otro@alohapanama.com' }]) {
+    assert.equal((await como(u)(3, salida.transaction_id, '901', true)).error, 'No autorizado')
+  }
+  for (const mala of [['3', salida.transaction_id, '901', true], [3, 'abc', '901', true], [3, salida.transaction_id, "1' OR 1", true], [3, salida.transaction_id, '901', 'si']]) {
+    assert.equal((await como(carmen)(...mala)).error, 'Solicitud inválida')
+  }
+  assert.match((await como(carmen)(3, salida.transaction_id, '999', true)).error, /ya no están así en Zoho/, 'una cuenta contable que Zoho no tiene')
+  assert.match((await como(carmen)(3, '424242', '901', true)).error, /ya no están así en Zoho/, 'un renglón que ya no está en la cola')
+  assert.match((await como(carmen)(3, entrada.transaction_id, '901', true)).error, /Solo una salida/)
+  assert.deepEqual(hechos, { registros: [], reglas: [], historial: [] }, 'nada de lo anterior escribió')
+
+  assert.equal((await como(carmen)(3, salida.transaction_id, '901', true)).ok, true)
+  // Los objetos vienen de otro contexto de ejecución: se comparan por su contenido.
+  const plano = (x) => JSON.parse(JSON.stringify(x))
+  assert.deepEqual(plano(hechos.registros), [[CUENTAS_ZOHO[9550].accountId, String(salida.transaction_id), { accion: 'gasto_cuenta', cuentaId: '901', cuenta: 'Electricidad' }]])
+  assert.deepEqual(plano(hechos.reglas), [{ empresa: 'ff', patron: patron(salida.description), cuentaId: '901', cuenta: 'Electricidad', usuarioId: 2 }])
+  assert.match(hechos.historial[0], /Electricidad.*por indicación/)
+
+  assert.equal((await como({ id: 1, rol: 'admin_master', email: 'fperez@teamsolutionss.com' })(3, salida.transaction_id, '901', false)).ok, true)
+  assert.equal(hechos.reglas.length, 1, 'sin «recordar» no se guarda la regla')
+  // Zoho ya quedó escrito: un fallo al guardar la regla no se reporta como fallo del registro.
+  assert.equal((await como(carmen, { guardarRegla: async () => { throw new Error('bd') } })(3, salida.transaction_id, '901', true)).ok, true)
+  const rechazo = Object.assign(new Error('x'), { detalle: 'La cuenta está inactiva' })
+  assert.match((await como(carmen, { registrar: async () => { throw rechazo } })(3, salida.transaction_id, '901', true)).error, /Zoho no lo aceptó: La cuenta está inactiva/)
+})
+
+test('aprobarRegistro aprueba lo aprendido solo si la regla sigue siendo la misma', async () => {
+  const salida = renglon('2026-12-16', -169.41, 'BANCA EN LINEA TRANSFERENCIA A x1 NATURGY 8841')
+  const regla = (empresa, cuentaId) => [{ empresa, patron: patron(salida.description), cuentaId, cuenta: 'Electricidad' }]
+  const escritos = []
+  const con = (reglas) => accion({ movimientosZoho: async () => [], sinRegistrar: async () => [salida], reglasGasto: async () => reglas,
+    registrar: async (_c, linea) => { escritos.push(firma(linea.propuesta)) }, requireCurrentCaja: async () => ({ id: 2, rol: 'coordinador', email: 'admin@alohapanama.com' }) })
+  assert.match((await con(regla('altavia', '901'))(3, salida.transaction_id, 'cuenta:901')).error, /cambió en Zoho/, 'la regla de otra empresa no aplica')
+  assert.match((await con(regla('ff', '777'))(3, salida.transaction_id, 'cuenta:901')).error, /cambió en Zoho/, 'la regla cambió desde que se vio la pantalla')
+  assert.equal((await con(regla('ff', '901'))(3, salida.transaction_id, 'cuenta:901')).ok, true)
+  assert.deepEqual(escritos, ['cuenta:901'])
 })
