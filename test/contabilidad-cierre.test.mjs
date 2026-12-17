@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { MES, rangoMes, mesAnterior, filas, saldoCuenta, saldoBancoAl, conciliacion, depreciacion } from '../lib/contabilidad/cierre.mjs'
-import { informeZoho, asientosZoho } from '../lib/contabilidad/zoho.mjs'
+import { MES, rangoMes, mesAnterior, filas, saldoCuenta, saldoBancoAl, saldoBancoHoy, conciliacion, depreciacion } from '../lib/contabilidad/cierre.mjs'
+import { informeZoho, asientosZoho, cuentasBancoZoho } from '../lib/contabilidad/zoho.mjs'
 
 test('el mes se valida y da su rango, incluido febrero bisiesto y el salto de año', () => {
   assert.deepEqual(rangoMes('2026-11'), { desde: '2026-11-01', hasta: '2026-11-30' })
@@ -82,4 +82,28 @@ test('los permisos nuevos de Zoho son de solo lectura y el cierre no escribe en 
   assert.deepEqual(permisos.filter((p) => !p.endsWith('.READ')), ['ZohoBooks.banking.CREATE'], 'el único permiso de escritura sigue siendo el de banca')
   const cierre = readFileSync(new URL('../lib/contabilidad/cierre.js', import.meta.url), 'utf8')
   assert.doesNotMatch(cierre, /registrar|categorize|\bmatch\b/)
+})
+
+test('conciliación diaria: saldo del banco al último día conocido, bancos de Zoho y lo que la pantalla y el correo muestran', async () => {
+  assert.deepEqual(saldoBancoHoy({ base: 1000, base_fecha: '2026-12-10', posterior: -25.5, ultimo_movimiento: '2026-12-15' }), { fecha: '2026-12-15', saldo: 974.5 })
+  assert.deepEqual(saldoBancoHoy({ base: 1000, base_fecha: '2026-12-16', posterior: 0, ultimo_movimiento: '2026-12-15' }), { fecha: '2026-12-16', saldo: 1000 }, 'un saldo más nuevo que los movimientos manda')
+  assert.deepEqual(saldoBancoHoy({ base: null, base_fecha: null, posterior: 0, ultimo_movimiento: '2026-12-15' }), { fecha: '2026-12-15', saldo: null })
+  assert.deepEqual(saldoBancoHoy({ base: null, base_fecha: null, posterior: 0, ultimo_movimiento: null }), { fecha: null, saldo: null })
+
+  const pedidos = []
+  const consultar = async (orgId, path, filtros) => { pedidos.push([orgId, path, filtros]); return { bankaccounts: [
+    { account_id: 1, account_name: ' Bac Corriente ', account_type: 'bank', balance: 5305.39 }, { account_id: 2, account_name: 'Visa', account_type: 'credit_card', balance: 5.71 },
+    { account_id: 3, account_name: 'Fondo Fijo', account_type: 'cash', balance: 125 }, { account_id: 4, account_name: 'Línea vieja', account_type: 'bank', is_active: false }] } }
+  assert.deepEqual(await cuentasBancoZoho('667522360', 't', consultar), [{ id: '1', nombre: 'Bac Corriente', saldo: 5305.39 }, { id: '2', nombre: 'Visa', saldo: 5.71 }])
+  assert.deepEqual(pedidos, [['667522360', 'bankaccounts', { per_page: '200' }]])
+  await assert.rejects(cuentasBancoZoho('667522360', 't', async () => ({})), /faltan cuentas bancarias/)
+
+  const leer = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')
+  const revision = leer('lib/contabilidad/revision.js')
+  assert.match(revision, /conciliacion\(\{ saldoBanco: alBanco\.saldo, saldoLibros:/)
+  assert.match(revision, /\.\.\.r\.zohoSinBanco, \.\.\.r\.zohoEnTransito/, 'lo que está en tránsito también separa los saldos')
+  assert.match(revision, /bancosFuera: pick\('bancosFuera'\)/)
+  const pantalla = leer('app/dashboard/contabilidad/page.js')
+  assert.match(pantalla, /<Conciliacion k=\{c\.conciliacion\}/)
+  assert.match(pantalla, /<BancosFuera lista=\{datos\.bancosFuera\?\.\[empresa\]\} \/>/)
 })

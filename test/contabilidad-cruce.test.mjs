@@ -75,6 +75,7 @@ test('lo registrado en Zoho después del extracto queda en tránsito, no como fa
   assert.equal(r.hasta, '2026-12-09')
   assert.deepEqual(r.zohoSinBanco.map((x) => x.monto), [50])
   assert.equal(r.enTransito, 2)
+  assert.equal(r.zohoEnTransito.length, 2)
 })
 
 test('desde: lo anterior sirve para calzar pero no se reporta', () => {

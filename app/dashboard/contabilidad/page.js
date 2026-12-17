@@ -94,7 +94,44 @@ function Cola({ cuenta, cuentasGasto }) {
   )
 }
 
-function Cuenta({ c, cuentasGasto }) {
+// Conciliación del día de una cuenta: saldo del banco contra saldo en Zoho a la misma fecha.
+function Conciliacion({ k, desde }) {
+  if (!k) return null
+  if (k.diferencia === null) {
+    return <p role="status" className="alert" style={AVISO}>⚠️ Sin conciliar: {k.saldoBanco === null ? 'falta el saldo del banco. Sube un extracto de esta cuenta.' : 'Zoho no entregó el saldo en libros.'}</p>
+  }
+  const dato = (titulo, monto) => <div><div className="label">{titulo}</div><b>{usdExacto(monto)}</b></div>
+  return (
+    <div style={{ marginTop: 12 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
+        {dato(`Banco al ${fechaCorta(k.fecha)}`, k.saldoBanco)}
+        {dato('Zoho ese día', k.saldoLibros)}
+        {dato('Diferencia', k.diferencia)}
+      </div>
+      <p role="status" className="h-sub" style={{ margin: '8px 0 0' }}>
+        {k.diferencia === 0 ? '✅ Conciliada: el banco y Zoho tienen el mismo saldo.'
+          : k.porExplicar === 0 ? 'La diferencia son los movimientos de abajo: al resolverlos, la cuenta cuadra.'
+            : `De la diferencia, ${usdExacto(k.delMes)} son los movimientos de abajo y ${usdExacto(k.porExplicar)} no se explican con ellos: vienen de antes del ${fechaCorta(desde)} o de un extracto incompleto.`}
+      </p>
+    </div>
+  )
+}
+
+// Bancos y tarjetas que Zoho lleva y que KPI no puede conciliar porque no recibe su extracto.
+function BancosFuera({ lista }) {
+  if (!lista?.length) return null
+  return (
+    <section className="card" style={{ padding: 20, marginBottom: 16 }} aria-labelledby="bancos-fuera">
+      <h2 id="bancos-fuera" style={{ fontSize: 16, margin: 0 }}>Bancos sin conciliar</h2>
+      <p className="h-sub" style={{ margin: '6px 0 0' }}>Zoho lleva estas cuentas, pero KPI no recibe su extracto. Para conciliarlas cada día hay que subirlo también.</p>
+      <ul style={{ margin: '8px 0 0', paddingLeft: 20 }}>
+        {lista.map((b) => <li key={b.id}>{b.nombre} · saldo en Zoho {usdExacto(b.saldo)}</li>)}
+      </ul>
+    </section>
+  )
+}
+
+function Cuenta({ c, cuentasGasto, desde }) {
   return (
     <section className="card" style={{ padding: 20, marginBottom: 16 }} aria-label={c.nombre}>
       <h2 style={{ fontSize: 16, margin: 0 }}>{c.nombre}</h2>
@@ -103,6 +140,7 @@ function Cuenta({ c, cuentasGasto }) {
         <p className="h-sub" style={{ margin: '6px 0 0' }}>
           {c.hasta ? `Extracto en KPI hasta el ${fechaCorta(c.hasta)}` : 'Sin extracto en KPI'}{c.zohoHasta && ` · en Zoho hasta el ${fechaCorta(c.zohoHasta)}`} · {c.calzados} movimientos ya cuadran
         </p>
+        <Conciliacion k={c.conciliacion} desde={desde} />
         {(c.atraso === null || c.atraso > 2) && (
           <p role="alert" className="alert" style={AVISO}>
             ⚠️ {c.atraso === null ? 'Esta cuenta no tiene extracto.' : `El extracto tiene ${c.atraso} días de atraso.`} Sube el más reciente arriba, en «Subir extracto», para revisar hasta ayer.
@@ -264,7 +302,8 @@ export default function ContabilidadPage() {
           </ol>
           <ImportarExtracto onCambio={cargar} />
           <p className="h-sub">Revisión desde el {fechaCorta(datos.desde)}. En Zoho solo se registra lo que decidas aquí.</p>
-          {cuentas.map((c) => <Cuenta key={c.id} c={c} cuentasGasto={datos.cuentasGasto[empresa] || []} />)}
+          {cuentas.map((c) => <Cuenta key={c.id} c={c} cuentasGasto={datos.cuentasGasto[empresa] || []} desde={datos.desde} />)}
+          <BancosFuera lista={datos.bancosFuera?.[empresa]} />
           <Efectivo e={datos.efectivo[empresa]} />
           <Facturas f={datos.facturas[empresa]} />
           <Aprobados lista={datos.aprobados.filter((a) => a.empresa === empresa)} />
