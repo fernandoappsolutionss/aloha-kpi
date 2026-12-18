@@ -10,6 +10,9 @@ import { revisionDiaria, textoPropuesta } from '../../lib/contabilidad/revision'
 import { guardarAprobacion } from '../../lib/contabilidad/historial'
 import { cierreMensual } from '../../lib/contabilidad/cierre'
 import { reglasGasto, guardarRegla } from '../../lib/contabilidad/reglas'
+import { leerNovedades } from '../../lib/contabilidad/novedades.mjs'
+import { vistaPlanilla } from '../../lib/contabilidad/planilla.mjs'
+import { guardarNovedades, quincenas, novedadesDe } from '../../lib/contabilidad/planilla'
 
 // Actividades diarias 1, 2 y 3 de contabilidad: la revisión completa vive en lib/contabilidad/revision.js.
 // La leen y la accionan el Master y la administradora (puedeDirigirCaja); nadie más de la lista de caja.
@@ -24,6 +27,39 @@ export async function getCierreMensual(mes) {
   const u = await requireCurrentCaja().catch(() => null)
   if (!puedeDirigirCaja(u)) return { error: 'No autorizado' }
   return cierreMensual(mes)
+}
+
+// Planilla de una quincena ({ anio, mes, quincena }; sin periodo, la última subida): el borrador por empresa que paga.
+export async function getPlanilla(periodo) {
+  const u = await requireCurrentCaja().catch(() => null)
+  if (!puedeDirigirCaja(u)) return { error: 'No autorizado' }
+  try {
+    const lista = await quincenas()
+    const p = periodo || lista[0]
+    const datos = p ? await novedadesDe(Number(p.anio), Number(p.mes), Number(p.quincena)) : null
+    return { quincenas: lista, periodo: datos ? { anio: Number(p.anio), mes: Number(p.mes), quincena: Number(p.quincena) } : null, grupos: datos ? vistaPlanilla(datos) : [] }
+  } catch (e) {
+    console.error('[contabilidad] planilla', e?.message)
+    return { error: 'No se pudo cargar la planilla. Intenta de nuevo.' }
+  }
+}
+
+// Recibe el Excel de novedades de la quincena y lo guarda. Subir la misma quincena otra vez la reemplaza.
+export async function subirNovedades(formData) {
+  const u = await requireCurrentCaja().catch(() => null)
+  if (!puedeDirigirCaja(u)) return { error: 'No autorizado' }
+  const archivo = formData?.get?.('archivo')
+  if (!archivo || typeof archivo.arrayBuffer !== 'function' || !/\.xlsx$/i.test(archivo.name || '')) return { error: 'Sube el Excel de novedades (.xlsx).' }
+  if (archivo.size > 2 * 1024 * 1024) return { error: 'El archivo pesa demasiado para ser el Excel de novedades.' }
+  try {
+    const datos = await leerNovedades(Buffer.from(await archivo.arrayBuffer()))
+    await guardarNovedades(datos, String(archivo.name).slice(0, 200), u.id)
+    return { ok: true, periodo: { anio: datos.anio, mes: datos.mes, quincena: datos.quincena }, colaboradores: datos.colaboradores.length, servicios: datos.servicios.length }
+  } catch (e) {
+    if (e?.legible) return { error: e.message }
+    console.error('[contabilidad] novedades sin guardar', e?.message)
+    return { error: 'No se pudo guardar el Excel de novedades. Intenta de nuevo.' }
+  }
 }
 
 // Escribe en Zoho UN renglón de la cola, y solo si la propuesta sigue siendo la que la persona

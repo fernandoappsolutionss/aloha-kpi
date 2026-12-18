@@ -1,11 +1,12 @@
-// Contabilidad es un solo módulo con tres pantallas (decisión de Fernando, 17-dic-2026): el día a día,
-// la curva de 13 semanas de la caja y el cierre del mes. Conservan sus rutas y se agrupan en un acceso.
+// Contabilidad es un solo módulo (decisión de Fernando, 17-dic-2026): el día a día, la curva de 13 semanas
+// de la caja, la planilla de la quincena y el cierre del mes. Conservan sus rutas y se agrupan en un acceso.
 export const CONTABILIDAD_HREF = '/dashboard/contabilidad'
 export const CAJA_HREF = '/dashboard/caja'
 
 const SECCIONES = [
   { label: 'Día a día', href: CONTABILIDAD_HREF, capability: 'viewContabilidad' },
   { label: 'Curva 13 · Caja', href: CAJA_HREF, capability: 'viewCaja' },
+  { label: 'Planilla', href: `${CONTABILIDAD_HREF}/planilla`, capability: 'viewContabilidad' },
   { label: 'Cierre mensual', href: `${CONTABILIDAD_HREF}/cierre`, capability: 'viewContabilidad' },
 ]
 
