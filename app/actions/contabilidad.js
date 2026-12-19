@@ -54,7 +54,7 @@ export async function subirNovedades(formData) {
   try {
     const datos = await leerNovedades(Buffer.from(await archivo.arrayBuffer()))
     await guardarNovedades(datos, String(archivo.name).slice(0, 200), u.id)
-    return { ok: true, periodo: { anio: datos.anio, mes: datos.mes, quincena: datos.quincena }, colaboradores: datos.colaboradores.length, servicios: datos.servicios.length }
+    return { ok: true, periodo: { anio: datos.anio, mes: datos.mes, quincena: datos.quincena }, colaboradores: datos.colaboradores.length, servicios: datos.servicios.length, fuera: datos.fuera }
   } catch (e) {
     if (e?.legible) return { error: e.message }
     console.error('[contabilidad] novedades sin guardar', e?.message)
