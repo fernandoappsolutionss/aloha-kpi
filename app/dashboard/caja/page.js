@@ -41,6 +41,9 @@ export default function CajaPage() {
   const res = datos && empresa !== 'consolidado' ? datos.resumen[empresa] : null
   const cuentas = datos ? datos.cuentas.filter((c) => empresa === 'consolidado' || c.empresa === empresa) : []
   const saldoHoy = datos ? (res ? res.saldoHoy : datos.resumen.altavia.saldoHoy + datos.resumen.ff.saldoHoy) : 0
+  // El saldo llega hasta donde llegan los extractos subidos: se dice esa fecha, no «hoy».
+  const hastas = cuentas.filter((c) => OPERATIVAS.has(c.tipo)).map((c) => [c.base_fecha, c.ultimo_movimiento].filter(Boolean).sort().at(-1)).filter(Boolean).sort()
+  const saldoAl = !hastas.length || hastas[0] === datos.hoy ? 'hoy' : `según extractos (${[...new Set([hastas[0], hastas.at(-1)])].map(fechaCorta).join(' – ')})`
   const viejas = datos ? cuentas.map((c) => ({ c, dias: atraso(c, datos.hoy) })).filter((x) => x.dias !== null) : []
 
   return (
@@ -67,7 +70,7 @@ export default function CajaPage() {
 
           <section className="card" style={{ padding: 20, marginBottom: 16 }} aria-label="Resumen">
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
-              <div><div className="label">Saldo en bancos hoy</div><b>{usd(saldoHoy)}</b></div>
+              <div><div className="label">Saldo en bancos {saldoAl}</div><b>{usd(saldoHoy)}</b></div>
               {res && <div><div className="label">Dueño por separar</div><b>{usd(res.baldesEstado.duenoPendiente)}</b></div>}
               {res && <div><div className="label">Reserva de impuesto</div><b>{usd(res.baldesEstado.reservaImpuesto)}</b></div>}
               {res && <div><div className="label">Cobro promedio / mes</div><b>{usd(res.perfil.promedioMensual)}</b>{res.perfil.estimado && <div className="h-sub" style={{ margin: 0 }}>(estimado desde Zoho — sube extractos)</div>}</div>}

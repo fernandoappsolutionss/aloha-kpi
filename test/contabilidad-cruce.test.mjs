@@ -151,3 +151,13 @@ test('faltaPermiso distingue el token sin permiso de otros errores', () => {
   assert.ok(faltaPermiso(new Error('Zoho org 667522360: consulta incompleta (HTTP 401, código 57)')))
   assert.ok(!faltaPermiso(new Error('Zoho org 667522360: consulta incompleta (HTTP 500, código undefined)')))
 })
+
+test('holgura: en el cierre, un pago que Zoho registró días después del banco es el mismo pago', () => {
+  const banco = [b('2026-11-07', -2400, 'BANCA EN LINEA ALQUILER'), b('2026-11-07', -298.5, 'BANCA EN LINEA PH'), b('2026-11-08', -50, 'COMISION'), b('2026-11-25', 10, 'DEPOSITO')]
+  const zoho = [z('2026-11-11', -2400, 'vendor_payment'), z('2026-11-11', -298.5, 'vendor_payment'), z('2026-11-20', -50, 'expense'), z('2026-11-25', 10)]
+  const diario = cruzar(banco, zoho, { gracia: 0 })
+  assert.deepEqual([diario.calzados, diario.bancoSinZoho.length, diario.zohoSinBanco.length], [1, 3, 3], 'la revisión diaria sigue con 3 días')
+  const cierre = cruzar(banco, zoho, { gracia: 0, holgura: 7 })
+  assert.equal(cierre.calzados, 3)
+  assert.deepEqual([cierre.bancoSinZoho.map((l) => l.monto), cierre.zohoSinBanco.map((x) => x.monto)], [[-50], [-50]], 'a 12 días ya no es el mismo pago')
+})

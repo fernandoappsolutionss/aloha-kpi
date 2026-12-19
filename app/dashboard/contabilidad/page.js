@@ -179,6 +179,78 @@ function Cuenta({ c, cuentasGasto, desde }) {
   )
 }
 
+// Facturas de proveedor que Zoho tiene abiertas: lo que falta pagar o falta registrar como pagado.
+function Facturas({ f }) {
+  const sinAdjunto = f?.lista?.filter((b) => !b.adjunto).length || 0
+  return (
+    <section className="card" style={{ padding: 20, marginBottom: 16 }} aria-labelledby="contabilidad-facturas">
+      <h2 id="contabilidad-facturas" style={{ fontSize: 16, margin: 0 }}>Facturas de proveedor por pagar en Zoho</h2>
+      {f?.error && <p role="alert" className="alert alert--error" style={{ marginTop: 12 }}>{f.error}</p>}
+      {f?.lista && (f.lista.length === 0
+        ? <p role="status" style={{ marginTop: 12 }}>✅ No hay facturas de proveedor por pagar.</p>
+        : <>
+          <p className="h-sub" style={{ margin: '6px 0 0' }}>
+            {f.lista.length} facturas por {usdExacto(f.total)}; ya vencido: {usdExacto(f.vencido)}. Si alguna ya se pagó, falta registrar el pago en Zoho.
+          </p>
+          {sinAdjunto > 0 && <p role="alert" className="alert" style={AVISO}>⚠️ {sinAdjunto} facturas no tienen el comprobante adjunto en Zoho.</p>}
+          <TableScroller label="Facturas de proveedor por pagar">
+            <table className="table" style={{ marginTop: 12 }}>
+              <thead><tr><th>Vence</th><th>Proveedor</th><th>Factura</th><th>Saldo</th><th>Estado</th></tr></thead>
+              <tbody>
+                {f.lista.map((b) => (
+                  <tr key={b.id}>
+                    <td style={{ whiteSpace: 'nowrap' }}>{fechaCorta(b.vencimiento)}</td>
+                    <td style={{ minWidth: 160 }}>{b.proveedor}</td>
+                    <td style={{ overflowWrap: 'anywhere' }}>{b.numero}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{usdExacto(b.saldo)}</td>
+                    <td style={{ minWidth: 150 }}>{b.vencida ? 'Vencida' : 'Por vencer'}{!b.adjunto && ' · sin comprobante'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableScroller>
+        </>)}
+    </section>
+  )
+}
+
+// Efectivo cobrado en los centros que todavía no llega al banco, según Zoho.
+function Efectivo({ e }) {
+  return (
+    <section className="card" style={{ padding: 20, marginBottom: 16 }} aria-labelledby="contabilidad-efectivo">
+      <h2 id="contabilidad-efectivo" style={{ fontSize: 16, margin: 0 }}>Efectivo sin depositar</h2>
+      {e?.error && <p role="alert" className="alert alert--error" style={{ marginTop: 12 }}>{e.error}</p>}
+      {e?.negativas?.map((c) => (
+        <p key={c.nombre} role="alert" className="alert" style={AVISO}>
+          ⚠️ {c.nombre} está en {usdExacto(c.saldo)}: una caja no puede quedar en negativo; hay gastos registrados sin su reposición.
+        </p>
+      ))}
+      {e?.fondos && (e.fondos.length === 0
+        ? <p role="status" style={{ marginTop: 12 }}>✅ No hay efectivo pendiente de depositar.</p>
+        : (
+          <TableScroller label="Efectivo sin depositar por centro">
+            <table className="table" style={{ marginTop: 12 }}>
+              <thead><tr><th>Cuenta</th><th>Sin depositar</th><th>Último depósito al banco</th><th>Cobrado desde entonces</th><th>De antes</th></tr></thead>
+              <tbody>
+                {e.fondos.map((f) => (
+                  <tr key={f.id}>
+                    <td style={{ minWidth: 160 }}>{f.nombre}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{usdExacto(f.saldo)}</td>
+                    <td style={{ minWidth: 150 }}>{f.deposito ? `${fechaCorta(f.deposito.fecha)} · ${usdExacto(f.deposito.monto)}` : 'Ninguno en 60 días'}</td>
+                    <td style={{ minWidth: 190 }}>
+                      {f.cobros === 0 ? 'Nada' : `${usdExacto(f.cobrado)} en ${f.cobros} cobros; el más viejo, hace ${f.dias} días`}
+                    </td>
+                    <td style={{ minWidth: 150 }}>{f.anterior > 0 ? `${usdExacto(f.anterior)} siguen sin depositar` : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableScroller>
+        ))}
+    </section>
+  )
+}
+
 // Lo que ya se aprobó y quedó registrado en Zoho: quién, cuándo y qué.
 function Aprobados({ lista }) {
   if (!lista.length) return null
