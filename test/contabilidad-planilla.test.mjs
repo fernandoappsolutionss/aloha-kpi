@@ -18,12 +18,14 @@ async function excel({ titulo = 'NOVEDADES · 1ª QUINCENA DE DICIEMBRE 2026', c
     a.getRow(7).values = [null, 'F&F Soluciones Integrales', 1, 'F&F Soluciones Integrales S.A', 'ANA PRUEBA UNO', '0-000-001', 'COORDINADOR', 1400, 'HIPOTECA BANCO X 000111222333 QUINCENAL 91.10$', 'Decimo', 0, 'BANCO X', 'AHORRO', '00-00-01']
     a.getRow(8).values = CSS
     a.getRow(9).values = [null, 'ALTAVIA GRUOP', 2, 'MOVEMEDIA SA', 'BETO PRUEBA DOS', '0-000-002', 'ADMINISTRADOR', 880, 'NO', 'Vacaciones 1-10 dic; Decimo', 75, 'BANCO X', 'AHORRO', '00-00-02']
+    a.getRow(11).values = [null, 'V&A SOLUCIONES Integrales', 4, 'MOVEMEDIA SA', 'ELSA PRUEBA CUATRO', '0-000-005', 'AYUDANTE', null, 'NO', 'Decimo', 75, 'BANCO X', 'AHORRO', '00-00-05']
     a.getRow(10).values = [null, 'ALTAVIA GRUOP', 3, 'MOVEMEDIA SA', 'CARLA PRUEBA TRES', '0-000-003', 'AYUDANTE', 580.5, 'NO', '', 'NA', 'BANCO X', 'AHORRO', '00-00-03']
   }
   const b = libro.addWorksheet('SERVICIO PROFESIONAL')
   b.getCell('B2').value = titulo
   b.getRow(6).values = SERVICIO
   b.getRow(7).values = [null, 'F&F Soluciones Integrales', 1, 'MOVEMEDIA SA', 'Dora Prueba', '0-000-004', 'LIMPIEZA', 'DAVID', 18, 185, 'SERVICIO PROFESIONAL / RUTINAS', 'BANCO X', 'AHORRO', '00-00-04']
+  b.getRow(8).values = [null, 'V&A SOLUCIONES Integrales', 2, 'MOVEMEDIA SA', 'Fabio Prueba', '0-000-006', 'LIMPIEZA', 'CONDADO DEL REY', 14, 145, 'SERVICIO PROFESIONAL / RUTINAS', 'BANCO X', 'AHORRO', '00-00-06']
   b.getRow(9).values = [null, null, 'Nivel ', 'rutinas quincenal', 'costo x rutinas', 'monto quincenal', 'Centro']
   b.getRow(10).values = [null, null, 'Nivel 0', 14, 10.3571, 145, 'Calle 50']
   return Buffer.from(await libro.xlsx.writeBuffer())
@@ -36,6 +38,8 @@ test('lee el Excel de novedades: quincena, colaboradores en la CSS y servicio pr
   assert.deepEqual([n.colaboradores[1].fuente, n.colaboradores[1].empresa, n.colaboradores[1].novedad, n.colaboradores[1].cuenta], ['ALTAVIA GRUOP', 'MOVEMEDIA SA', 'Vacaciones 1-10 dic; Decimo', '00-00-02'])
   assert.deepEqual(n.servicios.map((s) => [s.nombre, s.centro, s.rutinas, s.monto]), [['Dora Prueba', 'DAVID', 18, 185]], 'la tabla de niveles no es una persona')
   assert.equal((await leerNovedades(await excel({ titulo: 'NOVEDADES · 2ª QUINCENA DE ENERO 2027' }))).quincena, 2)
+  assert.equal(n.fuera, 2, 'los dos de V&A se cuentan pero no se guardan, y que a uno le falte el salario no frena la subida')
+  assert.doesNotMatch(JSON.stringify(n), /PRUEBA CUATRO|Fabio|V&A/)
 })
 
 test('rechaza con un mensaje legible lo que no es el Excel de novedades', async () => {
@@ -62,6 +66,8 @@ test('la vista agrupa por la empresa que paga y no muestra cédula ni cuenta de 
   assert.deepEqual(vista.map((g) => [g.fuente, g.colaboradores.length, g.servicios.length, g.porRevisar]), [['F&F', 1, 1, 1], ['Altavia', 2, 0, 1]])
   assert.deepEqual(vista[1].totales, { bruto: 730.25, bono: 75, seguroSocial: 71.2, seguroEducativo: 9.13, renta: 2.54, descuento: 0, neto: 722.38, servicios: 0 })
   assert.doesNotMatch(JSON.stringify(vista), /0-000-00|00-00-0|cedula|cuenta/)
+  const guardada = { colaboradores: [{ fuente: 'V&A SOLUCIONES Integrales', nombre: 'X', salario: 700 }, { fuente: '', nombre: 'Y', salario: 700 }], servicios: [{ fuente: 'V & A', nombre: 'Z', monto: 145 }] }
+  assert.deepEqual(vistaPlanilla(guardada).map((g) => [g.fuente, g.colaboradores.length, g.servicios.length]), [['Sin fuente', 1, 0]], 'V&A no se lleva en KPI; una fuente vacía sí se ve')
 })
 
 test('la planilla solo la abren y la suben el Master y la administradora', () => {

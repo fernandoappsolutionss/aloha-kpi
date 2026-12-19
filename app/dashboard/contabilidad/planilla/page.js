@@ -75,7 +75,7 @@ export default function PlanillaPage() {
       const fd = new FormData(); fd.set('archivo', file)
       const r = await subirNovedades(fd)
       if (r?.error) { setEstado(''); setError(r.error); return }
-      setEstado(`✅ Guardada la ${nombre(r.periodo)}: ${r.colaboradores} en la CSS y ${r.servicios} por servicio profesional.`)
+      setEstado(`✅ Guardada la ${nombre(r.periodo)}: ${r.colaboradores} en la CSS y ${r.servicios} por servicio profesional.${r.fuera ? ` ${r.fuera} de V&A no ${r.fuera === 1 ? 'entró' : 'entraron'}.` : ''}`)
       await cargar(r.periodo)
     } catch {
       setEstado(''); setError('No se pudo subir el Excel. Intenta de nuevo.')
@@ -104,7 +104,7 @@ export default function PlanillaPage() {
             <input ref={input} type="file" accept=".xlsx" disabled={ocupado} style={{ fontSize: 16, maxWidth: '100%' }}
               onChange={(e) => e.target.files?.[0] && subir(e.target.files[0])} />
           </label>
-          <p className="h-sub" style={{ marginBottom: 0 }}>Si subes otra vez la misma quincena, reemplaza la anterior: así se corrige.</p>
+          <p className="h-sub" style={{ marginBottom: 0 }}>Si subes otra vez la misma quincena, reemplaza la anterior: así se corrige. El personal de V&A (Condado del Rey) no entra aunque venga en el Excel: esa empresa no se lleva en KPI.</p>
           {estado && <p role="status">{estado}</p>}
           {error && <p role="alert" className="alert alert--error">{error}</p>}
         </section>
