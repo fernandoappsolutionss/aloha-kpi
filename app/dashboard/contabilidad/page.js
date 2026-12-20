@@ -148,7 +148,7 @@ function Cuenta({ c, cuentasGasto, desde }) {
         )}
         {c.esperanZoho > 0 && (
           <p role="status" className="alert" style={AVISO}>
-            📥 {c.esperanZoho} movimientos del banco posteriores al {fechaCorta(c.zohoHasta)} todavía no están en Zoho. Aparecerán aquí para resolver cuando ese extracto también se suba a Zoho.
+            📥 {c.esperanZoho} movimientos del banco posteriores al {fechaCorta(c.zohoHasta)} todavía no están en Zoho. KPI los envía solo la próxima vez que subas un extracto de esta cuenta, y entonces aparecerán aquí para resolver.
           </p>
         )}
         <Cola cuenta={c} cuentasGasto={cuentasGasto} />
@@ -368,7 +368,7 @@ export default function ContabilidadPage() {
             ))}
           </div>
           <ol className="h-sub" style={{ marginTop: 0, paddingLeft: 20 }}>
-            <li>Sube el extracto del día aquí abajo.</li>
+            <li>Sube el extracto del día aquí abajo, una sola vez: KPI lo pasa a la Curva 13 y a Zoho.</li>
             <li>Aprueba lo que KPI ya propone.</li>
             <li>Donde KPI no sabe, dile qué gasto es: lo recordará para la próxima vez.</li>
           </ol>

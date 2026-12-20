@@ -55,9 +55,11 @@ export function ImportarExtracto({ onCambio }) {
       setEstado('')
       if (r?.error) { setError(r.error); return }
       const cuenta = vista?.cuenta || 'la cuenta'
-      setEstado(r.nuevos === 0 && saldoUtil(vista?.saldo)
+      const aZoho = r.zoho?.error ? ' ⚠️ No se pudo enviar a Zoho Books: KPI lo reintenta la próxima vez que subas un extracto de esta cuenta.'
+        : r.zoho?.enviados ? ` También se enviaron ${r.zoho.enviados} a Zoho Books: no hace falta subir el archivo allá.` : ''
+      setEstado((r.nuevos === 0 && saldoUtil(vista?.saldo)
         ? `✅ Saldo del banco actualizado al ${fechaCorta(vista.saldo.fecha)} (${cuenta}).`
-        : `✅ ${cuenta}: ${r.nuevos} movimientos nuevos (${r.duplicados} ya estaban).`)
+        : `✅ ${cuenta}: ${r.nuevos} movimientos nuevos (${r.duplicados} ya estaban).`) + aZoho)
       setVista(null); setArchivo(null); limpiarInput()
       setDescuadreGuardado(r.descuadre || null)
       onCambio()
@@ -74,7 +76,7 @@ export function ImportarExtracto({ onCambio }) {
   return (
     <section className="card" style={{ padding: 20, marginBottom: 16 }} aria-labelledby="caja-subir">
       <h2 id="caja-subir" style={{ marginTop: 0 }}>Subir extracto</h2>
-      <p className="h-sub">OFX de Banco General, o Excel de St. Georges (la descarga de movimientos) o el PDF de su estado de cuenta. Subir el mismo archivo dos veces no duplica nada.</p>
+      <p className="h-sub">OFX de Banco General, o Excel de St. Georges (la descarga de movimientos) o el PDF de su estado de cuenta. Subir el mismo archivo dos veces no duplica nada. Se sube una sola vez: sirve a la Curva 13 y a Contabilidad, y KPI lo pasa a Zoho Books.</p>
       <label style={{ display: 'grid', gap: 6, maxWidth: '100%' }}>
         <span className="label">Archivo del banco</span>
         <input ref={input} type="file" accept=".ofx,.xls,.pdf" disabled={ocupado} style={{ fontSize: 16, maxWidth: '100%' }}

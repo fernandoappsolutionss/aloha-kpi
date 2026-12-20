@@ -10,6 +10,7 @@ import { clasificar, CLASES, CLASES_FUERA_DE_CURVA } from '../../lib/caja/reglas
 import { hoyPanama, sumarDias, lunesDe } from '../../lib/caja/semanas.mjs'
 import { perfilIngresos, perfilConRespaldo, estadoBaldes, calcularCurva, consolidar, lineaUsada } from '../../lib/caja/curva.mjs'
 import { INGRESO_REFERENCIA } from '../../lib/caja/semilla-datos.mjs'
+import { enviarExtractoAZoho } from '../../lib/contabilidad/extracto-zoho'
 
 const EMPRESAS = ['altavia', 'ff']
 const ISO = /^\d{4}-\d{2}-\d{2}$/
@@ -104,7 +105,9 @@ export async function confirmarExtracto(formData) {
     const user = await requireCurrentCaja()
     const { archivo, leido, cuenta, movimientos } = await prepararExtracto(formData)
     const r = await guardarImportacion({ cuentaId: cuenta.id, archivo, formato: leido.formato, usuarioId: user.id, saldo: leido.saldo, movimientos })
-    return { ...r, descuadre: leido.descuadre ?? null }
+    // Una sola subida: lo guardado en caja sale también hacia Zoho Books. Si Zoho falla, caja ya quedó guardada.
+    const zoho = await enviarExtractoAZoho(cuenta).catch((e) => { console.error('[contabilidad] extracto a Zoho', e?.message, e?.detalle || ''); return { error: true } })
+    return { ...r, descuadre: leido.descuadre ?? null, zoho }
   } catch (e) { return fallo(e) }
 }
 
