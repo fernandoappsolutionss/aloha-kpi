@@ -3039,3 +3039,14 @@ input, select, textarea { font-family: inherit; font-size: 14px; }
 .tarjeta__movimientos { list-style: none; text-align: left; font-size: 14px; }
 .tarjeta__movimientos li { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid #E7E4DC; }
 .tarjeta__movimientos li:last-child { border-bottom: 0; }
+
+/* Documentos del personal (/dashboard/contabilidad/personal): comprobantes, cartas y liquidación.
+   Cada .doc-hoja es una página al imprimir; va blanca con tinta oscura también en tema oscuro. */
+.doc-hoja { background: #FFFFFF; color: #111111; border: 1px solid var(--border-strong); padding: 32px; margin: 0 auto 16px; max-width: 800px; font-size: 15px; line-height: 1.6; }
+.doc-hoja table { width: 100%; border-collapse: collapse; margin: 12px 0; }
+.doc-hoja td { padding: 5px 0; border-bottom: 1px solid #DDDDDD; }
+@media print {
+  body:has(.doc-imprimible) .section-navigation, .doc-imprimible > .main__head, .doc-no-imprimir { display: none !important; }
+  .main.doc-imprimible { margin: 0 !important; padding: 0 !important; width: 100%; max-width: none; overflow: visible; }
+  .doc-hoja { border: 0; margin: 0; max-width: none; padding: 0; break-after: page; }
+}

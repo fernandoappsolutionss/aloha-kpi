@@ -13,6 +13,7 @@ import { reglasGasto, guardarRegla } from '../../lib/contabilidad/reglas'
 import { leerNovedades } from '../../lib/contabilidad/novedades.mjs'
 import { vistaPlanilla } from '../../lib/contabilidad/planilla.mjs'
 import { guardarNovedades, quincenas, novedadesDe } from '../../lib/contabilidad/planilla'
+import { personas } from '../../lib/contabilidad/personal.mjs'
 
 // Actividades diarias 1, 2 y 3 de contabilidad: la revisión completa vive en lib/contabilidad/revision.js.
 // La leen y la accionan el Master y la administradora (puedeDirigirCaja); nadie más de la lista de caja.
@@ -30,14 +31,15 @@ export async function getCierreMensual(mes) {
 }
 
 // Planilla de una quincena ({ anio, mes, quincena }; sin periodo, la última subida): el borrador por empresa que paga.
-export async function getPlanilla(periodo) {
+// `conCedula` añade la lista de personas con su cédula: solo la pide la pantalla que imprime comprobantes y cartas.
+export async function getPlanilla(periodo, conCedula = false) {
   const u = await requireCurrentCaja().catch(() => null)
   if (!puedeDirigirCaja(u)) return { error: 'No autorizado' }
   try {
     const lista = await quincenas()
     const p = periodo || lista[0]
     const datos = p ? await novedadesDe(Number(p.anio), Number(p.mes), Number(p.quincena)) : null
-    return { quincenas: lista, periodo: datos ? { anio: Number(p.anio), mes: Number(p.mes), quincena: Number(p.quincena) } : null, grupos: datos ? vistaPlanilla(datos) : [] }
+    return { quincenas: lista, periodo: datos ? { anio: Number(p.anio), mes: Number(p.mes), quincena: Number(p.quincena) } : null, grupos: datos ? vistaPlanilla(datos) : [], personas: conCedula === true ? personas(datos) : undefined }
   } catch (e) {
     console.error('[contabilidad] planilla', e?.message)
     return { error: 'No se pudo cargar la planilla. Intenta de nuevo.' }

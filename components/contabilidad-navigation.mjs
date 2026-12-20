@@ -7,6 +7,7 @@ const SECCIONES = [
   { label: 'Día a día', href: CONTABILIDAD_HREF, capability: 'viewContabilidad' },
   { label: 'Curva 13 · Caja', href: CAJA_HREF, capability: 'viewCaja' },
   { label: 'Planilla', href: `${CONTABILIDAD_HREF}/planilla`, capability: 'viewContabilidad' },
+  { label: 'Comprobantes y cartas', href: `${CONTABILIDAD_HREF}/personal`, capability: 'viewContabilidad' },
   { label: 'Cierre mensual', href: `${CONTABILIDAD_HREF}/cierre`, capability: 'viewContabilidad' },
 ]
 
