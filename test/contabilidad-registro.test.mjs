@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { proponer, registrar, firma, pista, patron } from '../lib/contabilidad/registro.mjs'
-import { sinRegistrar, CUENTAS_ZOHO, DIAS, MARGEN, cuentaZoho, faltaPermiso, cuentasDeGasto, extractoZohoHasta } from '../lib/contabilidad/zoho.mjs'
+import { proponer, registrar, firma, pista, patron, datosFactura, facturaDePago, adjuntarComprobante } from '../lib/contabilidad/registro.mjs'
+import { sinRegistrar, CUENTAS_ZOHO, DIAS, MARGEN, cuentaZoho, faltaPermiso, cuentasDeGasto, extractoZohoHasta, proveedoresZoho } from '../lib/contabilidad/zoho.mjs'
 import * as semanas from '../lib/caja/semanas.mjs'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
@@ -225,8 +225,8 @@ test('cuentasDeGasto trae las cuentas activas en orden y extractoZohoHasta el ú
 function accion(dependencias, nombre = 'aprobarRegistro') {
   const fuente = readFileSync(new URL('../app/actions/contabilidad.js', import.meta.url), 'utf8')
     .replace(/^'use server'$/m, '').replace(/^import[\s\S]*?from .*$/gm, '').replace(/export /g, '')
-  return vm.runInNewContext(`${fuente}\n;({ aprobarRegistro, getContabilidadDiaria, getCierreMensual, indicarGasto })`, {
-    ...semanas, DIAS, MARGEN, cuentaZoho, faltaPermiso, proponer, firma, patron, reglasGasto: async () => [], guardarRegla: async () => {},
+  return vm.runInNewContext(`${fuente}\n;({ aprobarRegistro, getContabilidadDiaria, getCierreMensual, indicarGasto, cargarFacturaPago })`, {
+    ...semanas, DIAS, MARGEN, cuentaZoho, faltaPermiso, proponer, firma, patron, datosFactura, reglasGasto: async () => [], guardarRegla: async () => {},
     zohoRefreshToken: async () => 'tok', zohoToken: async () => 'acc',
     listarCuentas: async () => [{ id: 3, empresa: 'ff', nombre: 'F&F BG', numero: '03-01-01-009550' }],
     puedeDirigirCaja, facturasPorPagar: async () => [], console: { error() {} }, textoPropuesta: (p) => `texto:${p.accion}`, guardarAprobacion: async () => {},
@@ -366,4 +366,125 @@ test('una sugerencia de la IA se muestra como tal y, al aprobarla, pasa a ser re
   assert.equal((await aprobar([{ ...deIA[0], origen: 'persona' }])(3, salida.transaction_id, 'cuenta:901')).ok, true)
   assert.equal(guardadas.length, 1, 'lo que ya es regla de la persona no se vuelve a guardar')
   assert.equal((await aprobar(deIA, { guardarRegla: async () => { throw new Error('bd') } })(3, salida.transaction_id, 'cuenta:901')).ok, true, 'Zoho ya quedó escrito')
+})
+
+// Formulario «Tengo la factura de este pago», con un proveedor y una cuenta inventados.
+const formulario = (campos) => { const fd = new FormData(); for (const [k, v] of Object.entries(campos)) fd.set(k, v); return fd }
+const BASE = { cuentaId: '3', lineaId: '777', cuentaGastoId: '901', proveedorId: '55', numero: 'F-001/26' }
+
+test('la factura de un pago se valida antes de tocar Zoho', () => {
+  assert.deepEqual(datosFactura(formulario(BASE)), { cuentaId: 3, lineaId: '777', cuentaGastoId: '901', proveedorId: '55', proveedorNuevo: '', numero: 'F-001/26', archivo: null })
+  assert.equal(datosFactura(formulario({ ...BASE, proveedorId: '', proveedorNuevo: '  Papelería   Ñandú  ' })).proveedorNuevo, 'Papelería Ñandú')
+  for (const mala of [{ lineaId: 'abc' }, { cuentaGastoId: "1' OR 1" }, { cuentaId: '3.5' }, { proveedorId: '' }, { proveedorNuevo: 'Los dos a la vez' }, { proveedorId: 'x1' }]) {
+    assert.equal(datosFactura(formulario({ ...BASE, ...mala })).error, 'Solicitud inválida', JSON.stringify(mala))
+  }
+  assert.match(datosFactura(formulario({ ...BASE, proveedorId: '', proveedorNuevo: 'A' })).error, /entre 2 y 120/)
+  for (const numero of ['', '<script>', 'x'.repeat(51)]) assert.match(datosFactura(formulario({ ...BASE, numero })).error, /número de la factura/)
+  const pdf = new File(['%PDF'], 'factura.pdf', { type: 'application/pdf' })
+  assert.equal(datosFactura(formulario({ ...BASE, archivo: pdf })).archivo.name, 'factura.pdf')
+  assert.equal(datosFactura(formulario({ ...BASE, archivo: new File([], 'vacio.pdf', { type: 'application/pdf' }) })).archivo, null, 'sin archivo elegido el navegador manda uno vacío')
+  assert.match(datosFactura(formulario({ ...BASE, archivo: new File(['MZ'], 'virus.exe', { type: 'application/x-msdownload' }) })).error, /PDF, JPG o PNG/)
+  assert.match(datosFactura(formulario({ ...BASE, archivo: new File([new Uint8Array(4 * 1024 * 1024 + 1)], 'g.pdf', { type: 'application/pdf' }) })).error, /hasta 4 MB/)
+})
+
+test('cargar la factura crea lo que falta en Zoho y, al reintentar, no duplica ni el proveedor ni la factura', async () => {
+  const linea = { id: '777', fecha: '2026-12-16', monto: -169.41, detalle: 'TRANSFERENCIA A PAPELERIA' }
+  const zoho = () => { const escritos = []; return { escritos, consultar: async (org, path, filtros, _t, cuerpo) => { escritos.push([org, path, cuerpo]); return path === 'contacts' ? { contact: { contact_id: 88 } } : { bill: { bill_id: 4001 } } } } }
+  const proveedores = [{ id: '55', nombre: 'Papelería Ñandú' }]
+  const pedir = (d, estado, z) => facturaDePago(CUENTA, linea, { ...datosFactura(formulario({ ...BASE, ...d })) }, { proveedores, facturas: [], ...estado }, 't', z.consultar)
+
+  const a = zoho()
+  assert.deepEqual(await pedir({}, {}, a), { accion: 'pago_proveedor', proveedorId: '55', proveedor: 'Papelería Ñandú', facturas: [{ id: '4001', numero: 'F-001/26', saldo: 169.41 }] })
+  assert.deepEqual(a.escritos, [['667522360', 'bills', { vendor_id: '55', bill_number: 'F-001/26', date: '2026-12-16', due_date: '2026-12-16', line_items: [{ account_id: '901', rate: 169.41, quantity: 1 }] }]])
+
+  // Proveedor nuevo: se crea como proveedor y la factura va a su nombre.
+  const b = zoho()
+  const nueva = await pedir({ proveedorId: '', proveedorNuevo: 'Ferretería Inventada' }, {}, b)
+  assert.deepEqual(b.escritos[0], ['667522360', 'contacts', { contact_name: 'Ferretería Inventada', contact_type: 'vendor' }])
+  assert.deepEqual([nueva.proveedorId, nueva.proveedor, b.escritos[1][2].vendor_id], ['88', 'Ferretería Inventada', '88'])
+
+  // Reintento: el «nuevo» ya existe (con otras mayúsculas y tildes) y su factura sigue por pagar por ese monto.
+  const c = zoho()
+  const otraVez = await pedir({ proveedorId: '', proveedorNuevo: 'papeleria ñandu' }, { facturas: [{ id: 'B9', proveedorId: '55', numero: 'f-001/26', saldo: 169.41 }] }, c)
+  assert.deepEqual([otraVez.proveedorId, otraVez.facturas[0].id, c.escritos.length], ['55', 'B9', 0])
+  // Mismo número pero otro saldo u otro proveedor no es la misma factura: se crea.
+  const d = zoho()
+  await pedir({}, { facturas: [{ id: 'B9', proveedorId: '55', numero: 'F-001/26', saldo: 100 }, { id: 'B8', proveedorId: '66', numero: 'F-001/26', saldo: 169.41 }] }, d)
+  assert.equal(d.escritos.length, 1)
+
+  const e = zoho()
+  await assert.rejects(pedir({ proveedorId: '404' }, {}, e), (x) => /ya no está en Zoho/.test(x.detalle))
+  await assert.rejects(facturaDePago(CUENTA, linea, datosFactura(formulario(BASE)), { proveedores, facturas: [] }, 't', async () => ({})), /no devolvió la factura/)
+  assert.equal(e.escritos.length, 0)
+
+  // El comprobante viaja como archivo en el campo que pide Zoho.
+  const adjuntos = []
+  await adjuntarComprobante('667522360', 'B 9', new File(['%PDF'], 'factura.pdf', { type: 'application/pdf' }), 't', async (...x) => { adjuntos.push(x) })
+  assert.deepEqual([adjuntos[0][0], adjuntos[0][1]], ['667522360', 'bills/B%209/attachment'])
+  assert.equal(adjuntos[0][4].get('attachment').name, 'factura.pdf')
+})
+
+test('los proveedores se leen de Zoho sin clientes ni inactivos', async () => {
+  const pedidos = []
+  const consultar = async (org, path, filtros) => { pedidos.push([path, filtros]); return { contacts: [
+    { contact_id: 2, contact_name: ' Zeta Suministros ', contact_type: 'vendor', status: 'active' }, { contact_id: 1, contact_name: 'Ábaco Papelería', contact_type: 'vendor' },
+    { contact_id: 3, contact_name: 'Familia Inventada', contact_type: 'customer' }, { contact_id: 4, contact_name: 'Proveedor Viejo', contact_type: 'vendor', status: 'inactive' }] } }
+  assert.deepEqual(await proveedoresZoho('667522360', 't', consultar), [{ id: '1', nombre: 'Ábaco Papelería' }, { id: '2', nombre: 'Zeta Suministros' }])
+  assert.deepEqual(pedidos, [['contacts', { contact_type: 'vendor', per_page: '200', page: '1' }]])
+  await assert.rejects(proveedoresZoho('667522360', 't', async () => ({})), /faltan proveedores/)
+})
+
+test('cargarFacturaPago carga la factura, registra el pago y avisa bien cuando algo queda a medias', async () => {
+  const salida = renglon('2026-12-16', -169.41, 'BANCA EN LINEA TRANSFERENCIA A x1 PAPELERIA')
+  const entrada = renglon('2026-12-16', 97.5, 'BANCA MOVIL TRANSFERENCIA DE ESILDA')
+  const pdf = new File(['%PDF'], 'factura.pdf', { type: 'application/pdf' })
+  const hechos = { facturas: [], pagos: [], historial: [], adjuntos: [] }
+  const como = (u, extra = {}) => accion({
+    requireCurrentCaja: async () => { if (!u) throw new Error('no'); return u },
+    sinRegistrar: async () => [salida, entrada], cuentasDeGasto: async () => [{ id: '901', nombre: 'Papelería y útiles' }],
+    proveedoresZoho: async (org) => { assert.equal(org, CUENTAS_ZOHO[9550].orgId); return [{ id: '55', nombre: 'Papelería Ñandú' }] },
+    facturaDePago: async (cuenta, linea, d, estado) => { hechos.facturas.push([cuenta.orgId, linea.id, d.numero, estado.proveedores.length]); return { accion: 'pago_proveedor', proveedorId: '55', proveedor: 'Papelería Ñandú', facturas: [{ id: 'B1', numero: d.numero, saldo: 169.41 }] } },
+    registrar: async (cuenta, linea) => { hechos.pagos.push([cuenta.accountId, linea.id, firma(linea.propuesta)]) },
+    adjuntarComprobante: async (org, id, archivo) => { hechos.adjuntos.push([org, id, archivo.name]) },
+    guardarAprobacion: async (a) => { hechos.historial.push(a.registro) }, ...extra,
+  }, 'cargarFacturaPago')
+  const carmen = { id: 2, rol: 'coordinador', email: 'admin@alohapanama.com' }
+  const con = (d = {}) => formulario({ ...BASE, lineaId: salida.transaction_id, ...d })
+
+  for (const u of [null, { id: 5, rol: 'coordinador', email: 'vcampos@alohapanama.com' }, { id: 9, rol: 'admin_general', email: 'froberts@alohapanama.com' }]) assert.equal((await como(u)(con())).error, 'No autorizado')
+  assert.equal((await como(carmen)(con({ numero: '' }))).error.includes('número de la factura'), true)
+  assert.match((await como(carmen)(con({ cuentaGastoId: '999' }))).error, /ya no están así en Zoho/)
+  assert.match((await como(carmen)(con({ lineaId: '424242' }))).error, /ya no están así en Zoho/)
+  assert.match((await como(carmen)(con({ lineaId: entrada.transaction_id }))).error, /Solo una salida/)
+  assert.equal((await como(carmen)(con({ cuentaId: '8' }))).error, 'Cuenta sin conexión a Zoho')
+  assert.deepEqual(hechos, { facturas: [], pagos: [], historial: [], adjuntos: [] }, 'nada de lo anterior escribió')
+
+  assert.deepEqual(JSON.parse(JSON.stringify(await como(carmen)(con({ archivo: pdf })))), { ok: true })
+  assert.deepEqual(hechos.facturas, [[CUENTAS_ZOHO[9550].orgId, String(salida.transaction_id), 'F-001/26', 1]])
+  assert.deepEqual(hechos.pagos, [[CUENTAS_ZOHO[9550].accountId, String(salida.transaction_id), 'pago:B1']])
+  assert.deepEqual(hechos.adjuntos, [[CUENTAS_ZOHO[9550].orgId, 'B1', 'factura.pdf']])
+  assert.match(hechos.historial[0], /Factura F-001\/26 de Papelería Ñandú cargada en «Papelería y útiles» y pagada/)
+
+  // El comprobante falla: lo registrado se queda y se dice qué falta.
+  const sinAdjunto = await como(carmen, { adjuntarComprobante: async () => { throw new Error('x') } })(con({ archivo: pdf }))
+  assert.equal(sinAdjunto.ok, true)
+  assert.match(sinAdjunto.aviso, /comprobante no se pudo adjuntar/)
+  assert.equal((await como(carmen)(con())).aviso, undefined, 'sin archivo no se adjunta nada')
+  assert.equal(hechos.adjuntos.length, 1)
+
+  // La factura se cargó y el pago no: se dice exactamente eso, y que reintentar no duplica.
+  const medias = await como(carmen, { registrar: async () => { throw Object.assign(new Error('x'), { detalle: 'Transaction does not exist.' }) } })(con())
+  assert.match(medias.error, /quedó cargada en Zoho, pero el pago no se registró \(Zoho no lo aceptó: Transaction does not exist\.\).*no se duplicará/)
+  const rechazo = await como(carmen, { facturaDePago: async () => { throw Object.assign(new Error('x'), { detalle: 'Bill number already exists.' }) } })(con())
+  assert.equal(rechazo.error, 'Zoho no lo aceptó: Bill number already exists.')
+  const sinPermiso = await como(carmen, { facturaDePago: async () => { throw new Error('Zoho org 1: consulta incompleta (HTTP 401, código 57)') } })(con())
+  assert.match(sinPermiso.error, /permiso para cargar facturas.*volver a conectar/)
+})
+
+test('la pantalla aprueba varios renglones de una vez sin incluir las sugerencias de la IA', () => {
+  const pantalla = readFileSync(new URL('../app/dashboard/contabilidad/page.js', import.meta.url), 'utf8')
+  assert.match(pantalla, /const listos = lista\.filter\(\(l\) => l\.firma && !l\.ia && estados\[l\.id\] !== 'hecho'\)/)
+  assert.match(pantalla, /for \(const l of listos\) \{[\s\S]*await aprobarRegistro\(cuenta\.id, l\.id, l\.firma\)/, 'cada renglón pasa por la misma acción que «Aprobar», que vuelve a leer Zoho')
+  assert.match(pantalla, /onClick=\{\(\) => setLote\('confirmar'\)\}/, 'antes de registrar varios se pide confirmar')
+  assert.match(readFileSync(new URL('../lib/contabilidad/revision.js', import.meta.url), 'utf8'), /ia: l\.propuesta\?\.origen === 'ia'/)
 })
