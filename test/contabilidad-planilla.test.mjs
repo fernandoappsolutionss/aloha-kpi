@@ -72,7 +72,7 @@ test('la vista agrupa por la empresa que paga y no muestra cédula ni cuenta de 
 
 test('la planilla solo la abren y la suben el Master y la administradora', () => {
   const acciones = readFileSync(new URL('../app/actions/contabilidad.js', import.meta.url), 'utf8')
-  for (const nombre of ['getPlanilla', 'subirNovedades']) {
+  for (const nombre of ['getPlanilla', 'getPlanillaMensual', 'subirNovedades']) {
     const cuerpo = acciones.slice(acciones.indexOf(`export async function ${nombre}(`)).split('\nexport ')[0]
     assert.match(cuerpo, /if \(!puedeDirigirCaja\(u\)\) return \{ error: 'No autorizado' \}/, nombre)
   }

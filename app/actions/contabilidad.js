@@ -14,6 +14,7 @@ import { leerNovedades } from '../../lib/contabilidad/novedades.mjs'
 import { vistaPlanilla } from '../../lib/contabilidad/planilla.mjs'
 import { guardarNovedades, quincenas, novedadesDe } from '../../lib/contabilidad/planilla'
 import { personas } from '../../lib/contabilidad/personal.mjs'
+import { resumenMensual } from '../../lib/contabilidad/mensual.mjs'
 
 // Actividades diarias 1, 2 y 3 de contabilidad: la revisión completa vive en lib/contabilidad/revision.js.
 // La leen y la accionan el Master y la administradora (puedeDirigirCaja); nadie más de la lista de caja.
@@ -43,6 +44,27 @@ export async function getPlanilla(periodo, conCedula = false) {
   } catch (e) {
     console.error('[contabilidad] planilla', e?.message)
     return { error: 'No se pudo cargar la planilla. Intenta de nuevo.' }
+  }
+}
+
+// SIPE e Informe 03 de un mes ('2026-12'; sin mes, el último con quincenas subidas): lo ganado y la renta retenida
+// por persona, con su cédula, que es como se la busca en los dos portales.
+export async function getPlanillaMensual(mes) {
+  const u = await requireCurrentCaja().catch(() => null)
+  if (!puedeDirigirCaja(u)) return { error: 'No autorizado' }
+  if (mes !== undefined && !/^\d{4}-(0[1-9]|1[0-2])$/.test(String(mes))) return { error: 'Solicitud inválida' }
+  try {
+    const lista = await quincenas()
+    const meses = [...new Set(lista.map((q) => `${q.anio}-${String(q.mes).padStart(2, '0')}`))]
+    const elegido = mes || meses[0]
+    if (!elegido) return { meses, mes: null }
+    const [anio, m] = elegido.split('-').map(Number)
+    const subidas = lista.filter((q) => Number(q.anio) === anio && Number(q.mes) === m)
+    const datos = await Promise.all(subidas.map(async (q) => ({ quincena: Number(q.quincena), datos: await novedadesDe(anio, m, Number(q.quincena)) })))
+    return { meses, mes: elegido, ...resumenMensual(m, datos) }
+  } catch (e) {
+    console.error('[contabilidad] planilla mensual', e?.message)
+    return { error: 'No se pudo cargar el mes. Intenta de nuevo.' }
   }
 }
 
