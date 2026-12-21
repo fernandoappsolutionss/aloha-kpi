@@ -4,8 +4,8 @@ import { puedeDirigirCaja } from '../../lib/caja/direccion.mjs'
 import { listarCuentas } from '../../lib/caja/repo'
 import { hoyPanama, sumarDias } from '../../lib/caja/semanas.mjs'
 import { zohoRefreshToken } from '../../lib/zoho-conexion'
-import { DIAS, MARGEN, ORGS_EMPRESA, cuentaZoho, movimientosZoho, sinRegistrar, facturasPorPagar, cuentasDeGasto, faltaPermiso } from '../../lib/contabilidad/zoho.mjs'
-import { proponer, registrar, firma, patron } from '../../lib/contabilidad/registro.mjs'
+import { DIAS, MARGEN, ORGS_EMPRESA, cuentaZoho, movimientosZoho, sinRegistrar, facturasPorPagar, cuentasDeGasto, proveedoresZoho, faltaPermiso } from '../../lib/contabilidad/zoho.mjs'
+import { proponer, registrar, firma, patron, datosFactura, facturaDePago, adjuntarComprobante } from '../../lib/contabilidad/registro.mjs'
 import { revisionDiaria, textoPropuesta } from '../../lib/contabilidad/revision'
 import { guardarAprobacion } from '../../lib/contabilidad/historial'
 import { cierreMensual, asentarDepreciacion as asentar, cerrarMes as cerrar } from '../../lib/contabilidad/cierre'
@@ -30,6 +30,43 @@ export async function getCierreMensual(mes) {
   const u = await requireCurrentCaja().catch(() => null)
   if (!puedeDirigirCaja(u)) return { error: 'No autorizado' }
   return cierreMensual(mes)
+}
+
+// La administradora tiene la factura de un pago que el banco ya hizo: KPI la carga en Zoho (con el proveedor,
+// si es nuevo), registra ese renglón como su pago y le adjunta el comprobante. Recibe un FormData.
+export async function cargarFacturaPago(form) {
+  const u = await requireCurrentCaja().catch(() => null)
+  if (!puedeDirigirCaja(u)) return { error: 'No autorizado' }
+  const d = datosFactura(form)
+  if (d.error) return d
+  let cargada = false
+  try {
+    const cuenta = (await listarCuentas()).find((c) => c.id === d.cuentaId)
+    const zoho = cuenta && cuentaZoho(cuenta)
+    if (!zoho) return { error: 'Cuenta sin conexión a Zoho' }
+    const refresh = await zohoRefreshToken()
+    // Todo se lee de Zoho ahora: del navegador solo se aceptan identificadores, el número y el nombre nuevo.
+    const [cola, cuentas, proveedores, facturas] = await Promise.all([sinRegistrar(zoho, refresh), cuentasDeGasto(zoho.orgId, refresh), proveedoresZoho(zoho.orgId, refresh), facturasPorPagar(zoho.orgId, refresh)])
+    const linea = proponer(cola).find((l) => l.id === d.lineaId)
+    const gasto = cuentas.find((c) => c.id === d.cuentaGastoId)
+    if (!linea || !gasto) return { error: 'Este renglón o esa cuenta ya no están así en Zoho. Vuelve a cargar la pantalla.' }
+    if (linea.monto >= 0) return { error: 'Solo una salida de dinero puede ser el pago de una factura.' }
+    const propuesta = await facturaDePago(zoho, linea, d, { proveedores, facturas }, refresh)
+    cargada = true
+    await registrar(zoho, { ...linea, propuesta }, refresh)
+    // Zoho ya quedó escrito: si falla el historial o el comprobante, no se le dice a la persona que reintente.
+    await guardarAprobacion({ usuarioId: u.id, cuentaId: d.cuentaId, linea, registro: `Factura ${d.numero} de ${propuesta.proveedor} cargada en «${gasto.nombre}» y pagada con este renglón` })
+      .catch((e) => console.error('[contabilidad] factura sin historial', JSON.stringify({ usuario: u.id, cuenta: d.cuentaId, renglon: d.lineaId }), e?.message))
+    const sinAdjunto = d.archivo && await adjuntarComprobante(zoho.orgId, propuesta.facturas[0].id, d.archivo, refresh).then(() => false, (e) => { console.error('[contabilidad] factura sin comprobante', e?.message, e?.detalle || ''); return true })
+    return { ok: true, ...(sinAdjunto && { aviso: 'La factura y el pago quedaron registrados, pero el comprobante no se pudo adjuntar. Adjúntalo en Zoho.' }) }
+  } catch (e) {
+    console.error('[contabilidad] factura sin cargar', e?.message, e?.detalle || '')
+    if (faltaPermiso(e)) return { error: 'Zoho todavía no dio permiso para cargar facturas. Fernando Pérez debe entrar a Conexión Zoho y volver a conectar.' }
+    const motivo = e?.detalle ? `Zoho no lo aceptó: ${e.detalle}` : 'no se pudo completar'
+    // Con la factura ya en Zoho, reintentar es seguro: se reutiliza en vez de duplicarse.
+    return { error: cargada ? `La factura quedó cargada en Zoho, pero el pago no se registró (${motivo}). Vuelve a intentarlo: no se duplicará.`
+      : e?.detalle ? motivo : 'No se pudo cargar la factura en Zoho. Vuelve a intentarlo: no se duplicará.' }
+  }
 }
 
 // Registra en Zoho UN asiento de depreciación que falta en el mes, copiado del mes anterior.

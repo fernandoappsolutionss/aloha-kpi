@@ -31,11 +31,12 @@ export async function GET(request) {
   auth.searchParams.set('client_id', process.env.ZOHO_CLIENT_ID)
   // invoices.READ = cobranza; banking.READ y bills.READ = contabilidad diaria (movimientos de las
   // cuentas bancarias y facturas de proveedor); profile.READ = saber QUÉ correo se logueó.
-  // Único permiso de escritura: banking.CREATE, para calzar y categorizar renglones del extracto
-  // cuando se aprueba en Contabilidad diaria. expenses.READ = copiar la cuenta de un gasto anterior igual.
-  // reports.READ y accountants.READ = cierre mensual (estado de resultados, balance y asientos);
-  // contacts.READ = encontrar al cliente o proveedor de un pago nuevo. Los tres son de solo lectura.
-  auth.searchParams.set('scope', 'ZohoBooks.invoices.READ,ZohoBooks.banking.READ,ZohoBooks.banking.CREATE,ZohoBooks.bills.READ,ZohoBooks.expenses.READ,ZohoBooks.reports.READ,ZohoBooks.accountants.READ,ZohoBooks.accountants.CREATE,ZohoBooks.contacts.READ,AaaServer.profile.READ')
+  // Permisos de escritura, todos para lo que se aprueba en Contabilidad: banking.CREATE = calzar y categorizar
+  // renglones del extracto; accountants.CREATE = asiento de depreciación del cierre; bills.CREATE y
+  // contacts.CREATE = cargar la factura de un pago (y su proveedor, si es nuevo). expenses.READ = copiar la
+  // cuenta de un gasto anterior igual. reports.READ y accountants.READ = cierre mensual;
+  // contacts.READ = encontrar al cliente o proveedor de un pago.
+  auth.searchParams.set('scope', 'ZohoBooks.invoices.READ,ZohoBooks.banking.READ,ZohoBooks.banking.CREATE,ZohoBooks.bills.READ,ZohoBooks.bills.CREATE,ZohoBooks.expenses.READ,ZohoBooks.reports.READ,ZohoBooks.accountants.READ,ZohoBooks.accountants.CREATE,ZohoBooks.contacts.READ,ZohoBooks.contacts.CREATE,AaaServer.profile.READ')
   auth.searchParams.set('redirect_uri', new URL('/api/zoho/callback', request.url).toString())
   auth.searchParams.set('access_type', 'offline') // pide refresh token
   auth.searchParams.set('prompt', 'consent')      // lo pide SIEMPRE (si no, reconectar no lo devuelve)

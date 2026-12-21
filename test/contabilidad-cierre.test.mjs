@@ -75,11 +75,11 @@ test('los informes y los asientos se leen de Zoho sin escribir, y una respuesta 
   assert.ok(llamadas.every(([, , cuerpo]) => cuerpo === undefined), 'ninguna llamada lleva cuerpo: son lecturas')
 })
 
-test('los permisos de Zoho: se lee todo y solo se escribe en banca y en asientos; el cierre escribe un único asiento', () => {
+test('los permisos de Zoho: se lee todo y solo se escribe en banca, asientos, facturas de proveedor y proveedores; el cierre escribe un único asiento', () => {
   const [, alcance] = readFileSync(new URL('../app/api/zoho/connect/route.js', import.meta.url), 'utf8').match(/'scope', '([^']+)'/)
   const permisos = alcance.split(',')
   for (const p of ['ZohoBooks.reports.READ', 'ZohoBooks.accountants.READ', 'ZohoBooks.contacts.READ']) assert.ok(permisos.includes(p), p)
-  assert.deepEqual(permisos.filter((p) => !p.endsWith('.READ')), ['ZohoBooks.banking.CREATE', 'ZohoBooks.accountants.CREATE'], 'se escribe en banca y, desde el 20-dic-2026, asientos de depreciación')
+  assert.deepEqual(permisos.filter((p) => !p.endsWith('.READ')), ['ZohoBooks.banking.CREATE', 'ZohoBooks.bills.CREATE', 'ZohoBooks.accountants.CREATE', 'ZohoBooks.contacts.CREATE'], 'se escribe en banca, asientos de depreciación y la factura de un pago con su proveedor')
   const cierre = readFileSync(new URL('../lib/contabilidad/cierre.js', import.meta.url), 'utf8')
   assert.doesNotMatch(cierre, /categorize|\bmatch\b|banktransactions\/uncategorized/)
   // La única llamada con cuerpo (POST) es la que crea el asiento copiado, y antes vuelve a leer el mes para no duplicarlo.

@@ -3,27 +3,46 @@ import { useCallback, useEffect, useState } from 'react'
 import Sidebar from '../../../components/Sidebar'
 import ContabilidadNavigation from '../../../components/ContabilidadNavigation'
 import TableScroller from '../../../components/TableScroller'
-import { getContabilidadDiaria, aprobarRegistro, indicarGasto } from '../../actions/contabilidad'
+import { getContabilidadDiaria, aprobarRegistro, indicarGasto, cargarFacturaPago } from '../../actions/contabilidad'
 import { usdExacto, fechaCorta } from '../../../components/caja/formato'
 import { ImportarExtracto } from '../../../components/caja/ImportarExtracto'
 
 const EMPRESAS = [{ id: 'altavia', nombre: 'Altavia' }, { id: 'ff', nombre: 'F&F' }]
 const AVISO = { marginTop: 12, background: 'var(--warn-bg)', border: '1px solid var(--warn-line)', color: 'var(--warn-text)' }
 
-// Un renglón del banco por resolver. Dos caminos: aprobar lo que KPI propone, o decirle qué gasto es
-// (y KPI lo recuerda para los próximos iguales). Cada uno escribe en Zoho ese renglón y nada más.
-function Renglon({ cuentaId, l, cuentasGasto }) {
+const CORTE = { error: 'Se cortó la conexión. Revisa en Zoho si quedó hecho antes de reintentar.' }
+const CAMPO = { display: 'grid', gap: 4 }
+
+// Un renglón del banco por resolver. Tres caminos: aprobar lo que KPI propone, decirle qué gasto es (y KPI lo
+// recuerda para los próximos iguales) o cargar la factura que ese pago canceló. Cada uno escribe en Zoho ese
+// renglón y nada más. `estado` vive en la cola, que también lo mueve al aprobar varios de una vez:
+// '' | 'enviando' | 'hecho' | texto del error.
+function Renglon({ cuentaId, l, cuentasGasto, proveedores, estado, setEstado, enLote }) {
   const esSalida = l.monto < 0
-  const [estado, setEstado] = useState('') // '' | 'enviando' | 'hecho' | texto del error
   const [indicando, setIndicando] = useState(!l.firma && esSalida)
   const [gasto, setGasto] = useState('')
   const [recordar, setRecordar] = useState(true)
+  const [conFactura, setConFactura] = useState(false)
+  const [proveedor, setProveedor] = useState('') // id en Zoho, o 'nuevo'
+  const [nuevo, setNuevo] = useState('')
+  const [numero, setNumero] = useState('')
+  const [archivo, setArchivo] = useState(null)
+  const [aviso, setAviso] = useState('')
   const enviar = async (accion) => {
     setEstado('enviando')
-    const r = await accion().catch(() => ({ error: 'Se cortó la conexión. Revisa en Zoho si quedó hecho antes de reintentar.' }))
+    const r = await accion().catch(() => CORTE)
+    setAviso(r?.aviso || '')
     setEstado(r?.ok ? 'hecho' : r?.error || 'No se pudo registrar.')
   }
-  const enviando = estado === 'enviando'
+  const cargarFactura = () => {
+    const fd = new FormData()
+    const campos = { cuentaId, lineaId: l.id, cuentaGastoId: gasto, numero, ...(proveedor === 'nuevo' ? { proveedorNuevo: nuevo } : { proveedorId: proveedor }) }
+    for (const [k, v] of Object.entries(campos)) fd.set(k, v)
+    if (archivo) fd.set('archivo', archivo)
+    return cargarFacturaPago(fd)
+  }
+  const facturaLista = numero.trim() && (proveedor === 'nuevo' ? nuevo.trim().length >= 2 : proveedor)
+  const enviando = estado === 'enviando' || enLote
   return (
     <tr>
       <td style={{ whiteSpace: 'nowrap' }}>{fechaCorta(l.fecha)}</td>
@@ -31,11 +50,11 @@ function Renglon({ cuentaId, l, cuentasGasto }) {
       <td style={{ whiteSpace: 'nowrap' }}>{usdExacto(l.monto)}</td>
       <td style={{ minWidth: 220 }}>{l.propuesta || 'KPI todavía no sabe qué es'}</td>
       <td style={{ minWidth: 240 }}>
-        {estado === 'hecho' && <span role="status">✅ Registrado en Zoho</span>}
+        {estado === 'hecho' && <span role="status">✅ Registrado en Zoho{aviso && `. ${aviso}`}</span>}
         {estado !== 'hecho' && !indicando && l.firma && (
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button type="button" className="btn btn--primary" disabled={enviando} onClick={() => enviar(() => aprobarRegistro(cuentaId, l.id, l.firma))}>
-              {enviando ? 'Registrando…' : 'Aprobar'}
+              {estado === 'enviando' ? 'Registrando…' : 'Aprobar'}
             </button>
             {esSalida && cuentasGasto.length > 0 && <button type="button" className="btn" disabled={enviando} onClick={() => setIndicando(true)}>Es otra cosa</button>}
           </div>
@@ -44,7 +63,7 @@ function Renglon({ cuentaId, l, cuentasGasto }) {
           ? <span>No se pudo leer el catálogo de cuentas de Zoho. Vuelve a cargar la pantalla.</span>
           : (
             <div style={{ display: 'grid', gap: 8 }}>
-              <label style={{ display: 'grid', gap: 4 }}>
+              <label style={CAMPO}>
                 <span className="label">¿Qué gasto es?</span>
                 <select className="select" value={gasto} disabled={enviando} onChange={(ev) => setGasto(ev.target.value)}>
                   <option value="">Elige la cuenta…</option>
@@ -52,19 +71,50 @@ function Renglon({ cuentaId, l, cuentasGasto }) {
                 </select>
               </label>
               <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                <input type="checkbox" checked={recordar} disabled={enviando} onChange={(ev) => setRecordar(ev.target.checked)} />
-                <span>Recordarlo para los próximos iguales</span>
+                <input type="checkbox" checked={conFactura} disabled={enviando} onChange={(ev) => setConFactura(ev.target.checked)} />
+                <span>Tengo la factura de este pago</span>
               </label>
+              {conFactura ? <>
+                <label style={CAMPO}>
+                  <span className="label">Proveedor</span>
+                  <select className="select" value={proveedor} disabled={enviando} onChange={(ev) => setProveedor(ev.target.value)}>
+                    <option value="">Elige el proveedor…</option>
+                    {proveedores.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
+                    <option value="nuevo">Es un proveedor nuevo…</option>
+                  </select>
+                </label>
+                {proveedor === 'nuevo' && (
+                  <label style={CAMPO}>
+                    <span className="label">Nombre del proveedor, como sale en la factura</span>
+                    <input className="input" value={nuevo} maxLength={120} disabled={enviando} onChange={(ev) => setNuevo(ev.target.value)} />
+                  </label>
+                )}
+                <label style={CAMPO}>
+                  <span className="label">Número de la factura</span>
+                  <input className="input" value={numero} maxLength={50} disabled={enviando} onChange={(ev) => setNumero(ev.target.value)} />
+                </label>
+                <label style={CAMPO}>
+                  <span className="label">Comprobante: PDF o foto, hasta 4 MB (opcional)</span>
+                  <input type="file" accept=".pdf,.jpg,.jpeg,.png" disabled={enviando} style={{ fontSize: 16, maxWidth: '100%' }} onChange={(ev) => setArchivo(ev.target.files?.[0] || null)} />
+                </label>
+                <span className="h-sub">KPI carga la factura en Zoho por {usdExacto(Math.abs(l.monto))} con fecha {fechaCorta(l.fecha)} y registra este renglón como su pago.</span>
+              </> : (
+                <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <input type="checkbox" checked={recordar} disabled={enviando} onChange={(ev) => setRecordar(ev.target.checked)} />
+                  <span>Recordarlo para los próximos iguales</span>
+                </label>
+              )}
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button type="button" className="btn btn--primary" disabled={enviando || !gasto} onClick={() => enviar(() => indicarGasto(cuentaId, l.id, gasto, recordar))}>
-                  {enviando ? 'Registrando…' : 'Registrar en Zoho'}
+                <button type="button" className="btn btn--primary" disabled={enviando || !gasto || (conFactura && !facturaLista)}
+                  onClick={() => enviar(conFactura ? cargarFactura : () => indicarGasto(cuentaId, l.id, gasto, recordar))}>
+                  {estado === 'enviando' ? 'Registrando…' : conFactura ? 'Cargar la factura y registrar el pago' : 'Registrar en Zoho'}
                 </button>
                 {l.firma && <button type="button" className="btn" disabled={enviando} onClick={() => setIndicando(false)}>Volver a la propuesta</button>}
               </div>
             </div>
           ))}
         {estado !== 'hecho' && !l.firma && !esSalida && <span>Falta el cobro en Zoho: lo registra el centro</span>}
-        {estado && estado !== 'hecho' && !enviando && <p role="alert" className="alert alert--error" style={{ marginTop: 8 }}>{estado}</p>}
+        {estado && !['hecho', 'enviando'].includes(estado) && <p role="alert" className="alert alert--error" style={{ marginTop: 8 }}>{estado}</p>}
       </td>
     </tr>
   )
@@ -72,22 +122,51 @@ function Renglon({ cuentaId, l, cuentasGasto }) {
 
 // Lo que Zoho tiene del banco sin registrar: primero lo que solo espera un clic, después lo que
 // espera una indicación y al final lo que depende de otra persona.
-function Cola({ cuenta, cuentasGasto }) {
+function Cola({ cuenta, cuentasGasto, proveedores }) {
+  const [estados, setEstados] = useState({}) // por renglón; ver Renglon
+  const [lote, setLote] = useState('') // '' | 'confirmar' | 'enviando'
   if (!cuenta.cola?.length) return <p role="status" style={{ marginTop: 12 }}>✅ No hay nada por registrar en esta cuenta.</p>
   const orden = (l) => (l.firma ? 0 : l.monto < 0 ? 1 : 2)
   const lista = [...cuenta.cola].sort((a, b) => orden(a) - orden(b) || b.fecha.localeCompare(a.fecha))
   const cuantos = (n) => lista.filter((l) => orden(l) === n).length
   const titulo = `cola-${cuenta.id}`
+  const poner = (id, v) => setEstados((e) => ({ ...e, [id]: v }))
+  // De una vez solo va lo que KPI propone por registros anteriores o por indicación; una sugerencia de la IA se mira una por una.
+  const listos = lista.filter((l) => l.firma && !l.ia && estados[l.id] !== 'hecho')
+  const sugeridas = lista.filter((l) => l.ia && estados[l.id] !== 'hecho').length
+  // shortcut: uno por uno con la misma acción de «Aprobar», que vuelve a leer Zoho cada vez (unos segundos por
+  // renglón). Si la cola diaria pasa de unas decenas, hacer una acción que lea Zoho una sola vez para todos.
+  const aprobarListos = async () => {
+    setLote('enviando')
+    for (const l of listos) {
+      poner(l.id, 'enviando')
+      const r = await aprobarRegistro(cuenta.id, l.id, l.firma).catch(() => CORTE)
+      poner(l.id, r?.ok ? 'hecho' : r?.error || 'No se pudo registrar.')
+    }
+    setLote('')
+  }
   return (
     <>
       <h3 id={titulo} style={{ fontSize: 14, margin: '16px 0 0' }}>Por resolver</h3>
       <p className="h-sub" style={{ margin: '6px 0 0' }}>
         {cuantos(0)} listos para aprobar · {cuantos(1)} esperan que digas qué gasto son · {cuantos(2)} entradas esperan que el centro registre el cobro.
       </p>
+      {lote === '' && listos.length > 1 && <button type="button" className="btn btn--primary" style={{ marginTop: 12 }} onClick={() => setLote('confirmar')}>Aprobar los {listos.length} listos de una vez</button>}
+      {lote === 'confirmar' && (
+        <div role="group" aria-label="Confirmar la aprobación de varios renglones" className="alert" style={AVISO}>
+          <p style={{ margin: 0 }}>Se van a registrar en Zoho {listos.length} renglones tal como KPI los propone abajo.{sugeridas > 0 && ` Las ${sugeridas} sugerencias de la IA no entran: apruébalas una por una.`}</p>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+            <button type="button" className="btn btn--primary" onClick={aprobarListos}>Sí, aprobar los {listos.length}</button>
+            <button type="button" className="btn" onClick={() => setLote('')}>Cancelar</button>
+          </div>
+        </div>
+      )}
+      {lote === 'enviando' && <p role="status" className="alert" style={AVISO}>Registrando en Zoho, uno por uno… No cierres esta pantalla hasta que termine.</p>}
       <TableScroller label={`Por resolver, ${cuenta.nombre}`}>
         <table className="table" style={{ marginTop: 12 }} aria-labelledby={titulo}>
           <thead><tr><th>Fecha</th><th>Detalle del banco</th><th>Monto</th><th>Qué propone KPI</th><th>Tu decisión</th></tr></thead>
-          <tbody>{lista.map((l) => <Renglon key={l.id} cuentaId={cuenta.id} l={l} cuentasGasto={cuentasGasto} />)}</tbody>
+          <tbody>{lista.map((l) => <Renglon key={l.id} cuentaId={cuenta.id} l={l} cuentasGasto={cuentasGasto} proveedores={proveedores}
+            estado={estados[l.id] || ''} setEstado={(v) => poner(l.id, v)} enLote={lote === 'enviando'} />)}</tbody>
         </table>
       </TableScroller>
     </>
@@ -131,7 +210,7 @@ function BancosFuera({ lista }) {
   )
 }
 
-function Cuenta({ c, cuentasGasto, desde }) {
+function Cuenta({ c, cuentasGasto, proveedores, desde }) {
   return (
     <section className="card" style={{ padding: 20, marginBottom: 16 }} aria-label={c.nombre}>
       <h2 style={{ fontSize: 16, margin: 0 }}>{c.nombre}</h2>
@@ -151,7 +230,7 @@ function Cuenta({ c, cuentasGasto, desde }) {
             📥 {c.esperanZoho} movimientos del banco posteriores al {fechaCorta(c.zohoHasta)} todavía no están en Zoho. KPI los envía solo la próxima vez que subas un extracto de esta cuenta, y entonces aparecerán aquí para resolver.
           </p>
         )}
-        <Cola cuenta={c} cuentasGasto={cuentasGasto} />
+        <Cola cuenta={c} cuentasGasto={cuentasGasto} proveedores={proveedores} />
         {c.pendientes.length > 0 && (
           <details style={{ marginTop: 16 }}>
             <summary style={{ cursor: 'pointer', minHeight: 44, paddingBlock: 10, fontWeight: 600 }}>Ver {c.pendientes.length} diferencias entre el extracto y Zoho</summary>
@@ -370,11 +449,11 @@ export default function ContabilidadPage() {
           <ol className="h-sub" style={{ marginTop: 0, paddingLeft: 20 }}>
             <li>Sube el extracto del día aquí abajo, una sola vez: KPI lo pasa a la Curva 13 y a Zoho.</li>
             <li>Aprueba lo que KPI ya propone.</li>
-            <li>Donde KPI no sabe, dile qué gasto es: lo recordará para la próxima vez.</li>
+            <li>Donde KPI no sabe, dile qué gasto es: lo recordará para la próxima vez. Si tienes la factura de ese pago, cárgala ahí mismo.</li>
           </ol>
           <ImportarExtracto onCambio={cargar} />
           <p className="h-sub">Revisión desde el {fechaCorta(datos.desde)}. En Zoho solo se registra lo que decidas aquí.</p>
-          {cuentas.map((c) => <Cuenta key={c.id} c={c} cuentasGasto={datos.cuentasGasto[empresa] || []} desde={datos.desde} />)}
+          {cuentas.map((c) => <Cuenta key={c.id} c={c} cuentasGasto={datos.cuentasGasto[empresa] || []} proveedores={datos.proveedores?.[empresa] || []} desde={datos.desde} />)}
           <BancosFuera lista={datos.bancosFuera?.[empresa]} />
           <Efectivo e={datos.efectivo[empresa]} />
           <Facturas f={datos.facturas[empresa]} />
