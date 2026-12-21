@@ -4,11 +4,12 @@ import { puedeDirigirCaja } from '../../lib/caja/direccion.mjs'
 import { listarCuentas } from '../../lib/caja/repo'
 import { hoyPanama, sumarDias } from '../../lib/caja/semanas.mjs'
 import { zohoRefreshToken } from '../../lib/zoho-conexion'
-import { DIAS, MARGEN, cuentaZoho, movimientosZoho, sinRegistrar, facturasPorPagar, cuentasDeGasto, faltaPermiso } from '../../lib/contabilidad/zoho.mjs'
+import { DIAS, MARGEN, ORGS_EMPRESA, cuentaZoho, movimientosZoho, sinRegistrar, facturasPorPagar, cuentasDeGasto, faltaPermiso } from '../../lib/contabilidad/zoho.mjs'
 import { proponer, registrar, firma, patron } from '../../lib/contabilidad/registro.mjs'
 import { revisionDiaria, textoPropuesta } from '../../lib/contabilidad/revision'
 import { guardarAprobacion } from '../../lib/contabilidad/historial'
-import { cierreMensual } from '../../lib/contabilidad/cierre'
+import { cierreMensual, asentarDepreciacion as asentar, cerrarMes as cerrar } from '../../lib/contabilidad/cierre'
+import { MES } from '../../lib/contabilidad/cierre.mjs'
 import { reglasGasto, guardarRegla } from '../../lib/contabilidad/reglas'
 import { leerNovedades } from '../../lib/contabilidad/novedades.mjs'
 import { vistaPlanilla } from '../../lib/contabilidad/planilla.mjs'
@@ -29,6 +30,25 @@ export async function getCierreMensual(mes) {
   const u = await requireCurrentCaja().catch(() => null)
   if (!puedeDirigirCaja(u)) return { error: 'No autorizado' }
   return cierreMensual(mes)
+}
+
+// Registra en Zoho UN asiento de depreciación que falta en el mes, copiado del mes anterior.
+export async function asentarDepreciacion(empresa, mes, asientoId) {
+  const u = await requireCurrentCaja().catch(() => null)
+  if (!puedeDirigirCaja(u)) return { error: 'No autorizado' }
+  if (!Object.hasOwn(ORGS_EMPRESA, String(empresa)) || !MES.test(String(mes)) || !/^\d{1,30}$/.test(String(asientoId))) return { error: 'Solicitud inválida' }
+  return asentar(empresa, mes, String(asientoId))
+}
+
+// Deja cerrado el mes de una empresa en KPI, con la foto de sus informes.
+export async function cerrarMes(empresa, mes) {
+  const u = await requireCurrentCaja().catch(() => null)
+  if (!puedeDirigirCaja(u)) return { error: 'No autorizado' }
+  if (!Object.hasOwn(ORGS_EMPRESA, String(empresa)) || !MES.test(String(mes))) return { error: 'Solicitud inválida' }
+  try { return await cerrar(empresa, mes, u.id) } catch (e) {
+    console.error('[contabilidad] cierre sin guardar', e?.message)
+    return { error: 'No se pudo cerrar el mes. Intenta de nuevo.' }
+  }
 }
 
 // Planilla de una quincena ({ anio, mes, quincena }; sin periodo, la última subida): el borrador por empresa que paga.
