@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { MES, rangoMes, mesAnterior, filas, saldoCuenta, saldoBancoAl, saldoBancoHoy, conciliacion, depreciacion } from '../lib/contabilidad/cierre.mjs'
+import { MES, rangoMes, mesAnterior, filas, saldoCuenta, saldoBancoAl, saldoBancoHoy, conciliacion, depreciacion, copiaAsiento, pendientes, foto, cambioDesdeCierre } from '../lib/contabilidad/cierre.mjs'
 import { informeZoho, asientosZoho, cuentasBancoZoho } from '../lib/contabilidad/zoho.mjs'
 
 test('el mes se valida y da su rango, incluido febrero bisiesto y el salto de año', () => {
@@ -52,11 +52,11 @@ test('la conciliación separa lo que explican las partidas del mes de lo que vie
 })
 
 test('la depreciación lista los asientos del mes y avisa del que se hizo el mes anterior y este no', () => {
-  const antes = [{ fecha: '2026-10-11', total: 109.88, nota: 'DEPRECIACIÓN A 3 AÑOS MOBILIARIO' }, { fecha: '2026-10-24', total: 190.83, nota: 'AMORTIZACIÓN A 5 AÑOS ACTIVOS NOMINALES' }, { fecha: '2026-10-30', total: 500, nota: 'Ajuste de planilla' }]
+  const antes = [{ fecha: '2026-10-11', total: 109.88, nota: 'DEPRECIACIÓN A 3 AÑOS MOBILIARIO' }, { id: 'j2', fecha: '2026-10-24', total: 190.83, nota: 'AMORTIZACIÓN A 5 AÑOS ACTIVOS NOMINALES' }, { fecha: '2026-10-30', total: 500, nota: 'Ajuste de planilla' }]
   const d = depreciacion([{ fecha: '2026-11-11', total: 109.88, nota: 'Depreciacion a 3 años mobiliario' }, { fecha: '2026-11-30', total: 80, nota: 'Ajuste de planilla' }], antes)
   assert.deepEqual(d.asientos.map((a) => a.total), [109.88])
   assert.equal(d.total, 109.88)
-  assert.deepEqual(d.faltan, [{ nota: 'AMORTIZACIÓN A 5 AÑOS ACTIVOS NOMINALES', total: 190.83 }])
+  assert.deepEqual(d.faltan, [{ id: 'j2', nota: 'AMORTIZACIÓN A 5 AÑOS ACTIVOS NOMINALES', total: 190.83 }])
   assert.deepEqual(depreciacion([], []), { asientos: [], total: 0, faltan: [] })
 })
 
@@ -70,18 +70,21 @@ test('los informes y los asientos se leen de Zoho sin escribir, y una respuesta 
   }
   assert.equal(await informeZoho('1', 'balancesheet', { to_date: '2026-11-30' }, 't', consultar), BALANCE)
   await assert.rejects(informeZoho('1', 'profitandloss', {}, 't', consultar), /falta el informe/)
-  assert.deepEqual(await asientosZoho('1', '2026-11-01', '2026-11-30', 't', consultar), [{ fecha: '2026-11-11', total: 109.88, nota: 'DEPRECIACIÓN' }])
+  assert.deepEqual(await asientosZoho('1', '2026-11-01', '2026-11-30', 't', consultar), [{ id: '', fecha: '2026-11-11', total: 109.88, nota: 'DEPRECIACIÓN' }])
   await assert.rejects(asientosZoho('1', '2026-01-01', '2026-12-31', 't', consultar), /más de 200/)
   assert.ok(llamadas.every(([, , cuerpo]) => cuerpo === undefined), 'ninguna llamada lleva cuerpo: son lecturas')
 })
 
-test('los permisos nuevos de Zoho son de solo lectura y el cierre no escribe en Zoho', () => {
+test('los permisos de Zoho: se lee todo y solo se escribe en banca y en asientos; el cierre escribe un único asiento', () => {
   const [, alcance] = readFileSync(new URL('../app/api/zoho/connect/route.js', import.meta.url), 'utf8').match(/'scope', '([^']+)'/)
   const permisos = alcance.split(',')
   for (const p of ['ZohoBooks.reports.READ', 'ZohoBooks.accountants.READ', 'ZohoBooks.contacts.READ']) assert.ok(permisos.includes(p), p)
-  assert.deepEqual(permisos.filter((p) => !p.endsWith('.READ')), ['ZohoBooks.banking.CREATE'], 'el único permiso de escritura sigue siendo el de banca')
+  assert.deepEqual(permisos.filter((p) => !p.endsWith('.READ')), ['ZohoBooks.banking.CREATE', 'ZohoBooks.accountants.CREATE'], 'se escribe en banca y, desde el 20-dic-2026, asientos de depreciación')
   const cierre = readFileSync(new URL('../lib/contabilidad/cierre.js', import.meta.url), 'utf8')
-  assert.doesNotMatch(cierre, /registrar|categorize|\bmatch\b/)
+  assert.doesNotMatch(cierre, /categorize|\bmatch\b|banktransactions\/uncategorized/)
+  // La única llamada con cuerpo (POST) es la que crea el asiento copiado, y antes vuelve a leer el mes para no duplicarlo.
+  assert.deepEqual(cierre.match(/consultarZoho\([^\n]*\)/g).map((x) => /refresh, \w/.test(x)), [false, true])
+  assert.match(cierre, /faltan\.some\(\(a\) => a\.id === asientoId\)\) return \{ error:[\s\S]*consultarZoho\(orgId, 'journals', \{\}, refresh, copiaAsiento\(journal, hasta\)\)/)
 })
 
 test('conciliación diaria: saldo del banco al último día conocido, bancos de Zoho y lo que la pantalla y el correo muestran', async () => {
@@ -106,4 +109,37 @@ test('conciliación diaria: saldo del banco al último día conocido, bancos de 
   const pantalla = leer('app/dashboard/contabilidad/page.js')
   assert.match(pantalla, /<Conciliacion k=\{c\.conciliacion\}/)
   assert.match(pantalla, /<BancosFuera lista=\{datos\.bancosFuera\?\.\[empresa\]\} \/>/)
+})
+
+test('la depreciación se copia del asiento del mes anterior solo si cuadra', () => {
+  const modelo = { notes: 'Depreciacion a 3 años mobiliario', journal_date: '2026-11-30', reference_number: 'X', location_id: 'L1', line_items: [
+    { account_id: 11, debit_or_credit: 'debit', amount: 109.88, description: 'Gasto', line_id: 'a', account_name: 'Gasto de depreciación', tags: [{ tag_id: 't', tag_option_id: 'o', tag_name: 'Centro' }] },
+    { account_id: 22, debit_or_credit: 'credit', amount: 109.88, description: '', bcy_amount: 109.88 }] }
+  assert.deepEqual(copiaAsiento(modelo, '2026-12-31'), { journal_date: '2026-12-31', notes: 'Depreciacion a 3 años mobiliario', location_id: 'L1', line_items: [
+    { account_id: '11', debit_or_credit: 'debit', amount: 109.88, description: 'Gasto', tags: [{ tag_id: 't', tag_option_id: 'o' }] },
+    { account_id: '22', debit_or_credit: 'credit', amount: 109.88 }] })
+  const descuadrado = { ...modelo, line_items: [modelo.line_items[0], { ...modelo.line_items[1], amount: 100 }] }
+  for (const malo of [descuadrado, { ...modelo, line_items: [modelo.line_items[0]] }, { ...modelo, notes: ' ' }, {}, null]) {
+    assert.throws(() => copiaAsiento(malo, '2026-12-31'), (e) => /directamente en Zoho/.test(e.detalle))
+  }
+})
+
+test('al cerrar se anota lo pendiente y se guarda la foto de los informes', () => {
+  const banco = (extra) => ({ nombre: 'BG', extractoHasta: '2026-11-30', saldoBanco: 100, saldoLibros: 100, diferencia: 0, delMes: 0, porExplicar: 0, partidas: [{ clave: 'b1' }], ...extra })
+  const e = { resultados: [{ nivel: 0, nombre: 'Utilidad', total: 50 }], balance: [{ nivel: 0, nombre: 'Activos', total: 900 }], depreciacion: { asientos: [], total: 0, faltan: [{ id: 'j2', nota: 'AMORTIZACIÓN', total: 190.83 }] },
+    bancos: [banco(), banco({ nombre: 'SG', extractoHasta: '2026-11-20', porExplicar: -12.5 }), banco({ nombre: 'Visa', saldoBanco: null, diferencia: null, porExplicar: null })] }
+  assert.deepEqual(pendientes(e, '2026-11-30'), ['SG: falta cargar el extracto hasta fin de mes', 'SG: diferencia por explicar de -12.50', 'Visa: sin saldo para comparar', 'Sin registrar este mes: AMORTIZACIÓN'])
+  assert.deepEqual(pendientes({ ...e, bancos: [banco()], depreciacion: { faltan: [] } }, '2026-11-30'), [])
+  const f = foto(e, '2026-11-30')
+  assert.deepEqual([f.resultados, f.balance, f.depreciacion, f.pendientes.length, f.bancos[0]], [e.resultados, e.balance, 0, 4, { nombre: 'BG', saldoBanco: 100, saldoLibros: 100, diferencia: 0, porExplicar: 0 }])
+  assert.equal(cambioDesdeCierre(e, JSON.parse(JSON.stringify(f))), false)
+  assert.equal(cambioDesdeCierre({ ...e, resultados: [{ nivel: 0, nombre: 'Utilidad', total: 60 }] }, f), true, 'Zoho cambió después del cierre')
+})
+
+test('registrar la depreciación y cerrar el mes solo lo hacen el Master y la administradora, con datos válidos', () => {
+  const acciones = readFileSync(new URL('../app/actions/contabilidad.js', import.meta.url), 'utf8')
+  for (const nombre of ['asentarDepreciacion', 'cerrarMes']) {
+    const cuerpo = acciones.slice(acciones.indexOf(`export async function ${nombre}(`)).split('\nexport ')[0]
+    assert.match(cuerpo, /if \(!puedeDirigirCaja\(u\)\) return \{ error: 'No autorizado' \}\n  if \(!Object\.hasOwn\(ORGS_EMPRESA, String\(empresa\)\) \|\| !MES\.test/, nombre)
+  }
 })
