@@ -30,12 +30,15 @@ function Comprobante({ p, periodo }) {
       <h2 style={{ marginTop: 0 }}>{p.empresa}</h2>
       <p><b>Comprobante de pago</b> · {nombre(periodo)}</p>
       <p>{p.nombre} · Cédula {p.cedula} · {p.puesto}</p>
-      {p.porRevisar.length > 0 && <p role="note" className="alert alert--warn doc-no-imprimir">⚠️ Este comprobante no incluye: {p.porRevisar.join(' · ')}. Revísalo antes de entregarlo.</p>}
+      {p.porRevisar.length > 0 && <p role="note" className="alert alert--warn doc-no-imprimir">⚠️ Por revisar antes de entregarlo: {p.porRevisar.join(' · ')}.</p>}
+      {p.notas.map((n) => <p key={n} className="h-sub">{n}</p>)}
       <table>
         <tbody>
-          <Fila texto="Salario de la quincena" monto={p.bruto} />
+          <Fila texto="Salario de la quincena" monto={p.trabajado} />
+          {p.vacaciones > 0 && <Fila texto="Vacaciones pagadas por adelantado" monto={p.vacaciones} />}
+          {p.decimo > 0 && <Fila texto="Décimo tercer mes (partida)" monto={p.decimo} />}
           {p.bono > 0 && <Fila texto="Bono" monto={p.bono} />}
-          <Fila texto="Seguro social (9,75 %)" monto={-p.seguroSocial} />
+          <Fila texto={p.decimo > 0 ? 'Seguro social (9,75 %; 7,25 % del décimo)' : 'Seguro social (9,75 %)'} monto={-p.seguroSocial} />
           <Fila texto="Seguro educativo (1,25 %)" monto={-p.seguroEducativo} />
           <Fila texto="Impuesto sobre la renta" monto={-p.renta} />
           {p.descuento > 0 && <Fila texto="Descuentos directos" monto={-p.descuento} />}

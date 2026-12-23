@@ -16,6 +16,7 @@ const nombre = (p) => `${p.quincena === 1 ? '1.ª' : '2.ª'} quincena de ${MESES
 // Lo que paga una empresa en la quincena: su personal en la CSS y su personal de aseo por servicio profesional.
 function Empresa({ g }) {
   const t = g.totales
+  const conVac = t.vacaciones > 0, conDecimo = t.decimo > 0
   return (
     <section className="card" style={TARJETA} aria-label={`Planilla de ${g.fuente}`}>
       <h2 style={{ marginTop: 0 }}>{g.fuente}</h2>
@@ -24,19 +25,19 @@ function Empresa({ g }) {
           <p className="h-sub">Personal en la CSS · neto estimado {usdExacto(t.neto)}{g.porRevisar > 0 ? ` · ${g.porRevisar} con novedades por revisar` : ''}</p>
           <TableScroller label={`Personal en la CSS de ${g.fuente}`}>
             <table className="table">
-              <thead><tr><th>Colaborador</th><th style={DER}>Salario quincenal</th><th style={DER}>Bono KPI</th><th style={DER}>Seguro social</th><th style={DER}>Seguro educativo</th><th style={DER}>Renta</th><th style={DER}>Descuento directo</th><th style={DER}>Neto estimado</th><th>Novedades por revisar</th></tr></thead>
+              <thead><tr><th>Colaborador</th><th style={DER}>Salario quincenal</th>{conVac && <th style={DER}>Vacaciones</th>}{conDecimo && <th style={DER}>Décimo</th>}<th style={DER}>Bono KPI</th><th style={DER}>Seguro social</th><th style={DER}>Seguro educativo</th><th style={DER}>Renta</th><th style={DER}>Descuento directo</th><th style={DER}>Neto estimado</th><th>Novedades</th></tr></thead>
               <tbody>
                 {g.colaboradores.map((c) => (
                   <tr key={c.nombre}>
                     <td><b>{c.nombre}</b><br /><span className="h-sub">{c.puesto} · {c.empresa}</span></td>
-                    <td style={DER}>{usdExacto(c.bruto)}</td><td style={DER}>{usdExacto(c.bono)}</td>
+                    <td style={DER}>{usdExacto(c.trabajado)}</td>{conVac && <td style={DER}>{usdExacto(c.vacaciones)}</td>}{conDecimo && <td style={DER}>{usdExacto(c.decimo)}</td>}<td style={DER}>{usdExacto(c.bono)}</td>
                     <td style={DER}>−{usdExacto(c.seguroSocial)}</td><td style={DER}>−{usdExacto(c.seguroEducativo)}</td><td style={DER}>−{usdExacto(c.renta)}</td><td style={DER}>−{usdExacto(c.descuento)}</td>
                     <td style={DER}><b>{usdExacto(c.neto)}</b></td>
-                    <td>{c.porRevisar.length ? `⚠️ ${c.porRevisar.join(' · ')}` : '—'}</td>
+                    <td>{c.notas.map((n) => <div key={n}>{n}</div>)}{c.porRevisar.map((n) => <div key={n}>⚠️ {n}</div>)}{c.notas.length + c.porRevisar.length === 0 && '—'}</td>
                   </tr>
                 ))}
               </tbody>
-              <tfoot><tr><th>Total</th><th style={DER}>{usdExacto(t.bruto)}</th><th style={DER}>{usdExacto(t.bono)}</th><th style={DER}>−{usdExacto(t.seguroSocial)}</th><th style={DER}>−{usdExacto(t.seguroEducativo)}</th><th style={DER}>−{usdExacto(t.renta)}</th><th style={DER}>−{usdExacto(t.descuento)}</th><th style={DER}>{usdExacto(t.neto)}</th><th /></tr></tfoot>
+              <tfoot><tr><th>Total</th><th style={DER}>{usdExacto(t.trabajado)}</th>{conVac && <th style={DER}>{usdExacto(t.vacaciones)}</th>}{conDecimo && <th style={DER}>{usdExacto(t.decimo)}</th>}<th style={DER}>{usdExacto(t.bono)}</th><th style={DER}>−{usdExacto(t.seguroSocial)}</th><th style={DER}>−{usdExacto(t.seguroEducativo)}</th><th style={DER}>−{usdExacto(t.renta)}</th><th style={DER}>−{usdExacto(t.descuento)}</th><th style={DER}>{usdExacto(t.neto)}</th><th /></tr></tfoot>
             </table>
           </TableScroller>
         </>
@@ -119,8 +120,19 @@ export default function PlanillaPage() {
               </select>
             </label>
             <p role="note" className="alert" style={{ ...AVISO, marginBottom: 16 }}>
-              Es un borrador para comparar con la planilla de Servatec, no una orden de pago. Calcula el salario de la quincena, el seguro social (9,75 %), el seguro educativo (1,25 %), la renta y los descuentos directos. El décimo, las vacaciones y las incapacidades todavía no se calculan: salen en «Novedades por revisar».
+              Es un borrador para comparar con la planilla de Servatec, no una orden de pago. Calcula el salario de la quincena, el seguro social (9,75 %), el seguro educativo (1,25 %), la renta y los descuentos directos. También las vacaciones, las incapacidades y la partida del décimo, si la columna «Novedad» del Excel las trae con sus fechas.
             </p>
+            <details className="card" style={TARJETA}>
+              <summary><b>Cómo escribir las novedades para que KPI las calcule</b></summary>
+              <ul style={{ lineHeight: 1.6, marginBottom: 0 }}>
+                <li><b>Vacaciones 7-19 dic</b> (o «Vacaciones del 28 de diciembre al 10 de enero»): se pagan completas por adelantado en esa quincena, y los días de descanso no se vuelven a pagar en la siguiente. Avísalas en la quincena anterior a la salida.</li>
+                <li><b>Incapacidad 3-5 dic</b>: la paga la empresa, del fondo de 18 días al año que tiene cada persona. KPI no lleva ese saldo: revísalo.</li>
+                <li><b>Incapacidad CSS 3-5 dic</b>: el fondo ya se agotó; esos días los paga la CSS y se descuentan de la quincena.</li>
+                <li><b>Décimo</b>: sale solo en la primera quincena de abril, agosto y diciembre, con el 7,25 % de seguro social y su renta. Si KPI no tiene las ocho quincenas del periodo, pone un tercio del salario y lo marca para revisar.</li>
+                <li>Varias novedades van separadas por punto y coma. Lo que KPI no entienda queda con ⚠️ y no se calcula.</li>
+                <li>La planilla cuenta meses de 30 días. La vacación se paga al salario de hoy; si la persona tuvo bonos o comisiones, la ley pide el promedio de los últimos once meses cuando es mayor.</li>
+              </ul>
+            </details>
             {datos.grupos.map((g) => <Empresa key={g.fuente} g={g} />)}
           </>
         )}
