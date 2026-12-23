@@ -86,9 +86,9 @@ export default function SipePage() {
               </select>
             </label>
             {falta && <p role="note" className="alert" style={AVISO}>⚠️ Falta subir la {falta} quincena de {nombreMes(datos.mes)}: estos números están incompletos. No presentes el mes hasta tener las dos.</p>}
-            {datos.conDecimo && <p role="note" className="alert" style={AVISO}>Este mes se pagó una partida del décimo. La columna «Décimo tercer mes» es una referencia: un tercio del salario, que es lo que toca a quien trabajó los cuatro meses completos con el mismo salario. Para quien entró a mitad del periodo o cambió de salario, usa lo que de verdad se le pagó. La renta ya incluye la parte del décimo.</p>}
+            {datos.conDecimo && <p role="note" className="alert" style={AVISO}>Este mes se pagó una partida del décimo. La columna «Décimo tercer mes» sale de la primera quincena: lo ganado en el periodo entre doce, o un tercio del salario si KPI no tiene las ocho quincenas (en ese caso sale en «Por revisar»). La renta ya incluye la parte del décimo.</p>}
             {datos.fuera > 0 && <p role="note" className="alert" style={AVISO}>En el Excel de novedades {datos.fuera === 1 ? 'venía 1 persona' : `venían ${datos.fuera} personas`} de V&A que KPI no guarda. Si {datos.fuera === 1 ? 'está' : 'están'} en la planilla de una de estas empresas, {datos.fuera === 1 ? 'añádela' : 'añádelas'} a mano en el portal.</p>}
-            <p role="note" className="alert" style={AVISO}>Son los montos del borrador de Planilla. Las vacaciones, las incapacidades y las horas extra no se calculan: revisa a quien tenga algo en «Por revisar» y compara con lo que de verdad se pagó antes de presentar.</p>
+            <p role="note" className="alert" style={AVISO}>Son los montos del borrador de Planilla. El sueldo incluye las vacaciones pagadas y descuenta los días de incapacidad que paga la CSS. Las horas extra no se calculan: revisa a quien tenga algo en «Por revisar» y compara con lo que de verdad se pagó antes de presentar.</p>
             {datos.empleadores.map((e) => <Empleador key={e.empresa} e={e} conDecimo={datos.conDecimo} />)}
             <section className="card" style={TARJETA} aria-labelledby="sipe-pasos">
               <h2 id="sipe-pasos" style={{ marginTop: 0 }}>Cómo se presenta</h2>
