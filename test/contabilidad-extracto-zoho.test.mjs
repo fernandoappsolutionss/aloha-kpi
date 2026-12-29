@@ -25,12 +25,12 @@ function escenario({ enviadoHasta = null, zohoHasta = '2026-12-14', fallaZoho = 
   return { visto, repo, consultar }
 }
 
-test('el extracto va a Zoho con el signo del libro del banco: lo que entra es débito y lo que sale es crédito', () => {
+test('el extracto va a Zoho con el sentido del banco: lo que entra es crédito y lo que sale es débito', () => {
   assert.deepEqual(cuerpoExtracto('C1', MOVS), {
     account_id: 'C1', start_date: '2026-12-15', end_date: '2026-12-16',
     transactions: [
-      { transaction_id: 'A1', date: '2026-12-16', debit_or_credit: 'debit', amount: 120.5, description: 'DEPOSITO YAPPY' },
-      { transaction_id: 'A2', date: '2026-12-15', debit_or_credit: 'credit', amount: 40, description: 'PAGO LUZ' },
+      { transaction_id: 'A1', date: '2026-12-16', debit_or_credit: 'credit', amount: 120.5, description: 'DEPOSITO YAPPY' },
+      { transaction_id: 'A2', date: '2026-12-15', debit_or_credit: 'debit', amount: 40, description: 'PAGO LUZ' },
     ],
   })
 })
