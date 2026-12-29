@@ -10,6 +10,8 @@ import { revisionDiaria, textoPropuesta } from '../../lib/contabilidad/revision'
 import { guardarAprobacion } from '../../lib/contabilidad/historial'
 import { cierreMensual, asentarDepreciacion as asentar, cerrarMes as cerrar } from '../../lib/contabilidad/cierre'
 import { MES } from '../../lib/contabilidad/cierre.mjs'
+import { paqueteAnual, ingresosAnuales } from '../../lib/contabilidad/anual'
+import { ANIO } from '../../lib/contabilidad/anual.mjs'
 import { reglasGasto, guardarRegla } from '../../lib/contabilidad/reglas'
 import { leerNovedades } from '../../lib/contabilidad/novedades.mjs'
 import { vistaPlanilla } from '../../lib/contabilidad/planilla.mjs'
@@ -86,6 +88,22 @@ export async function cerrarMes(empresa, mes) {
     console.error('[contabilidad] cierre sin guardar', e?.message)
     return { error: 'No se pudo cerrar el mes. Intenta de nuevo.' }
   }
+}
+
+// Paquete anual ('2026'): estado de resultados y balance del año, y lo que quedó de cada cierre mensual. Solo lectura.
+export async function getPaqueteAnual(anio) {
+  const u = await requireCurrentCaja().catch(() => null)
+  if (!puedeDirigirCaja(u)) return { error: 'No autorizado' }
+  if (!ANIO.test(String(anio))) return { error: 'Solicitud inválida' }
+  return paqueteAnual(String(anio))
+}
+
+// Lo facturado en el año por centro, para la declaración municipal. Lee todas las facturas del año: tarda. Solo lectura.
+export async function getIngresosPorCentro(empresa, anio) {
+  const u = await requireCurrentCaja().catch(() => null)
+  if (!puedeDirigirCaja(u)) return { error: 'No autorizado' }
+  if (!Object.hasOwn(ORGS_EMPRESA, String(empresa)) || !ANIO.test(String(anio))) return { error: 'Solicitud inválida' }
+  return ingresosAnuales(String(empresa), String(anio))
 }
 
 // Planilla de una quincena ({ anio, mes, quincena }; sin periodo, la última subida): el borrador por empresa que paga.
