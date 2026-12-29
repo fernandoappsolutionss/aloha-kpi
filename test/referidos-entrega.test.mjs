@@ -7,7 +7,7 @@ const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebK
 const android = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) Mobile Safari/537.36'
 const ambas = { apple: true, google: true }
 test('enlace del CRM o del centro abre la Wallet compatible, o la tarjeta si no hay una disponible', () => {
-  assert.equal(destinoTarjeta('xyz', iphone, ambas), '/api/wallet/apple/xyz')
+  assert.equal(destinoTarjeta('xyz', iphone, ambas), '/tarjeta/xyz?wallet=apple')
   assert.equal(destinoTarjeta('xyz', android, ambas), '/api/wallet/google/xyz')
   assert.equal(destinoTarjeta('xyz', android, { apple: true }), '/tarjeta/xyz')
   assert.equal(destinoTarjeta('xyz', iphone, { google: true }), '/tarjeta/xyz')

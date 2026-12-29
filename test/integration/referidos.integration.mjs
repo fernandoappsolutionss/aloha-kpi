@@ -261,6 +261,54 @@ test('alta por enlace: un solo uso, nunca revela la tarjeta de un miembro existe
   assert.equal(ultimo.error, 'limite')
 })
 
+test('Apple Wallet: solo un registro activo confirma la tarjeta, nunca una apertura', async () => {
+  const e = evento('ev1', '2026-11-10T15:00:00Z')
+  inscribir('r1', 'ev1', '61234567')
+  inscribir('r2', 'ev1', '61234568')
+  await servicio.importarEvento(e)
+  const m = await miembro('50761234567')
+  const otra = await miembro('50761234568')
+  const comprobar = async (esperado) => {
+    assert.equal(await servicio.estadoApple(m.token), esperado)
+    assert.equal((await servicio.tarjetaPorToken(m.token)).apple_registrada, esperado)
+    assert.equal(await servicio.estadoApple(otra.token), false)
+  }
+  assert.equal(await servicio.estadoApple('0'.repeat(32)), null)
+  await comprobar(false)
+  await servicio.marcarVista(m.id)
+  await comprobar(false)
+
+  const altas = await Promise.all([1, 2].map(() => servicio.actualizarDispositivoApple(m, 'iphone', 'a'.repeat(64))))
+  assert.equal(altas.filter(r => r.nuevo).length, 1)
+  await comprobar(true)
+  await servicio.actualizarDispositivoApple(m, 'reloj', 'b'.repeat(64))
+  await servicio.actualizarDispositivoApple(m, 'iphone', null)
+  await comprobar(true)
+  await servicio.actualizarDispositivoApple(m, 'reloj', null)
+  await comprobar(false)
+})
+
+test('Apple Wallet: la reemisión invalida el registro y las altas y bajas anteriores en tránsito', async () => {
+  const e = evento('ev1', '2026-11-10T15:00:00Z')
+  inscribir('r1', 'ev1', '61234567')
+  await servicio.importarEvento(e)
+  const antes = await miembro('50761234567')
+  const push = 'c'.repeat(64)
+  await servicio.actualizarDispositivoApple(antes, 'iphone', push)
+  const [{ token }] = await Promise.all([
+    servicio.reemitir(antes.id),
+    servicio.actualizarDispositivoApple(antes, 'reloj', push),
+  ])
+  assert.equal(await servicio.estadoApple(antes.token), null)
+  assert.equal(await servicio.estadoApple(token), false)
+  assert.equal((await servicio.actualizarDispositivoApple(antes, 'iphone', push)).error, 'reemision')
+  assert.equal(await servicio.estadoApple(token), false)
+  const vigente = await servicio.tarjetaPorToken(token)
+  await servicio.actualizarDispositivoApple(vigente, 'iphone', push)
+  assert.equal((await servicio.actualizarDispositivoApple(antes, 'iphone', null)).error, 'reemision')
+  assert.equal(await servicio.estadoApple(token), true)
+})
+
 test('reemitir: el enlace anterior y el de alta dejan de servir', async () => {
   const e = evento('ev1', '2026-11-10T15:00:00Z')
   inscribir('r1', 'ev1', '61234567')

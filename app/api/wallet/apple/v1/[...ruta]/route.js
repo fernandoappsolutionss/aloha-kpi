@@ -5,7 +5,7 @@
 //   GET    passes/<passTypeId>/<serial>                                pase vigente
 //   POST   log
 import { sql } from '../../../../../../lib/db'
-import { baseUrl } from '../../../../../../lib/referidos'
+import { baseUrl, referidos } from '../../../../../../lib/referidos'
 import { appleConfig, authValida, crearPase, serialDe } from '../../../../../../lib/referidos/wallet-apple.mjs'
 import { miembroParaWallet } from '../../../../../../lib/referidos/wallet'
 
@@ -15,8 +15,9 @@ const vacio = (status) => new Response(null, { status })
 
 // Serial "<id>-<emisión>": solo vale el de la emisión vigente y con su token.
 async function miembroAutorizado(request, serial) {
-  const [id, emision] = String(serial || '').split('-').map(Number)
-  if (!Number.isInteger(id) || !Number.isInteger(emision)) return null
+  if (!/^[1-9]\d{0,9}-[1-9]\d{0,9}$/.test(serial)) return null
+  const [id, emision] = serial.split('-').map(Number)
+  if (id > 2147483647 || emision > 2147483647) return null
   const m = await miembroParaWallet(sql, id)
   return m && m.emision === emision && authValida(request.headers.get('authorization'), m.apple_auth) ? m : null
 }
@@ -52,20 +53,17 @@ async function manejar(request, { params }) {
       if (!filas.length) return vacio(204)
       return Response.json({ serialNumbers: filas.map(serialDe), lastUpdated: String(Math.max(...filas.map((f) => f.version))) })
     }
+    if (ruta.length !== 5 || !dispositivo || (metodo !== 'POST' && metodo !== 'DELETE')) return vacio(404)
     const m = await miembroAutorizado(request, ruta[4])
     if (!m) return vacio(401)
+    let pushToken = null
     if (metodo === 'POST') {
-      const pushToken = String((await request.json().catch(() => ({}))).pushToken || '')
+      pushToken = String((await request.json().catch(() => null))?.pushToken || '')
       if (!/^[0-9a-f]{32,200}$/i.test(pushToken)) return vacio(400)
-      const [previo] = await sql`SELECT 1 AS x FROM referidos_apple_dispositivos WHERE device_id = ${dispositivo} AND miembro_id = ${m.id}`
-      await sql`INSERT INTO referidos_apple_dispositivos (device_id, miembro_id, push_token) VALUES (${dispositivo}, ${m.id}, ${pushToken})
-        ON CONFLICT (device_id, miembro_id) DO UPDATE SET push_token = EXCLUDED.push_token`
-      return vacio(previo ? 200 : 201)
     }
-    if (metodo === 'DELETE') {
-      await sql`DELETE FROM referidos_apple_dispositivos WHERE device_id = ${dispositivo} AND miembro_id = ${m.id}`
-      return vacio(200)
-    }
+    const resultado = await referidos.actualizarDispositivoApple(m, dispositivo, pushToken)
+    if (resultado.error) return vacio(401)
+    return vacio(resultado.nuevo ? 201 : 200)
   }
   return vacio(404)
 }
