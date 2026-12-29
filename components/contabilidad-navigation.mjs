@@ -10,6 +10,7 @@ const SECCIONES = [
   { label: 'Comprobantes y cartas', href: `${CONTABILIDAD_HREF}/personal`, capability: 'viewContabilidad' },
   { label: 'SIPE e Informe 03', href: `${CONTABILIDAD_HREF}/sipe`, capability: 'viewContabilidad' },
   { label: 'Cierre mensual', href: `${CONTABILIDAD_HREF}/cierre`, capability: 'viewContabilidad' },
+  { label: 'Paquete anual', href: `${CONTABILIDAD_HREF}/anual`, capability: 'viewContabilidad' },
 ]
 
 export function esRutaContabilidad(path) {
